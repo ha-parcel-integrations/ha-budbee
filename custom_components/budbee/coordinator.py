@@ -14,7 +14,7 @@ import logging
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -189,6 +189,10 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
         # diagnostics; ``None`` before the first refresh and whenever polling
         # is fully suspended (nothing tracked, or everything delivered).
         self._current_tier_minutes: int | None = None
+        # id(parcel) -> the code the user entered, which keys the contents store
+        # and can differ from the parcel's own barcode (or be all there is when
+        # the barcode is missing).
+        self._parcel_codes: dict[int, str] = {}
 
     def _apply_contents(self, parcel: dict, code: object) -> dict:
         """Put the user's own contents text over the carrier's, when there is one."""
@@ -196,6 +200,20 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
         if user_value is not None:
             parcel["contents"] = user_value
         return parcel
+
+    @callback
+    def async_reapply_contents(self) -> None:
+        """Show a changed contents value without polling the carrier again."""
+        for parcel in [
+            *(self.data or []),
+            *self.delivered,
+            *self.outgoing,
+            *self.delivered_outgoing,
+        ]:
+            parcel["contents"] = None
+            code = self._parcel_codes.get(id(parcel), parcel.get("barcode") or "")
+            self._apply_contents(parcel, code)
+        self.async_update_listeners()
 
     @property
     def current_tier_minutes(self) -> int | None:
@@ -315,6 +333,7 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
             (code, raw, self._apply_contents(normalize_parcel(raw, zones=zones), code))
             for code, raw in raws_by_code.items()
         ]
+        self._parcel_codes = {id(parcel): code for code, _, parcel in entries}
         incoming = [parcel for _, raw, parcel in entries if not is_outgoing(raw)]
         outgoing = [parcel for _, raw, parcel in entries if is_outgoing(raw)]
         # Rebuilt fresh from this cycle's data — a code whose payload just
