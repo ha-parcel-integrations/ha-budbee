@@ -51,6 +51,7 @@ A custom Home Assistant integration that tracks your [Budbee](https://budbee.com
   confirmation or the tracking link the shop sent you — no account and no
   e-mail address needed
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### Marketplace (recommended)
@@ -66,6 +67,7 @@ Or click the button below to open it directly in the Marketplace:
 ### Manual
 
 Copy `custom_components/budbee` into your `config/custom_components/` folder and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
