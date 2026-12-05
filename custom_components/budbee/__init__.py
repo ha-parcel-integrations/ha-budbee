@@ -5,15 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import BudbeeApiClient
-from .const import PLATFORMS
+from .account.client import BudbeeAccountClient
+from .account.coordinator import BudbeeAccountCoordinator
+from .const import (
+    CONF_JWT,
+    CONF_SOURCE,
+    DOMAIN,
+    PLATFORMS,
+    SOURCE_ACCOUNT,
+    SOURCE_TRACKING,
+)
 from .contents import ContentsStore
-from .coordinator import BudbeeCoordinator
 from .services import async_setup_services, async_unload_services
+from .tracking.api import BudbeeApiClient
+from .tracking.coordinator import BudbeeCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,11 +39,50 @@ class BudbeeData:
 type BudbeeConfigEntry = ConfigEntry[BudbeeData]
 
 
+TRACKING_UNIQUE_ID = f"{DOMAIN}_{SOURCE_TRACKING}"
+
+
+def entry_source(entry: ConfigEntry) -> str:
+    """Return the entry's source; entries from before the account source are hubs."""
+    return entry.data.get(CONF_SOURCE, SOURCE_TRACKING)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Give a tracking hub from before the account source its fixed unique id.
+
+    The hub stays a singleton through that id now that the manifest no longer
+    limits the integration to one entry.
+    """
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        unique_id = entry.unique_id
+        if entry_source(entry) == SOURCE_TRACKING and not any(
+            other.unique_id == TRACKING_UNIQUE_ID
+            for other in hass.config_entries.async_entries(DOMAIN)
+            if other.entry_id != entry.entry_id
+        ):
+            unique_id = TRACKING_UNIQUE_ID
+        hass.config_entries.async_update_entry(
+            entry, unique_id=unique_id, minor_version=2
+        )
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: BudbeeConfigEntry) -> bool:
     """Set up Budbee from a config entry."""
-    # No auth: Budbee tracking is public, so the HA-managed session is fine.
-    client = BudbeeApiClient(async_get_clientsession(hass))
-    coordinator = BudbeeCoordinator(hass, client, entry)
+    session = async_get_clientsession(hass)
+    client = BudbeeApiClient(session)
+    coordinator: BudbeeCoordinator
+    if entry_source(entry) == SOURCE_ACCOUNT:
+        jwt = entry.data.get(CONF_JWT)
+        if not jwt:
+            raise ConfigEntryAuthFailed("No Budbee login stored")
+        coordinator = BudbeeAccountCoordinator(
+            hass, BudbeeAccountClient(session, jwt), client, entry
+        )
+    else:
+        coordinator = BudbeeCoordinator(hass, client, entry)
 
     await coordinator.contents_store.async_load()
 
@@ -70,9 +119,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: BudbeeConfigEntry) -> b
     """Unload the Budbee config entry."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    # Single-instance integration (single_config_entry), so the services can
-    # always go when the entry unloads.
-    async_unload_services(hass)
+    # The services stay while any other entry is still loaded.
+    if not any(
+        other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        async_unload_services(hass)
     return True
 
 

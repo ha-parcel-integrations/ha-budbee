@@ -6,9 +6,8 @@ from unittest.mock import AsyncMock, MagicMock
 import aiohttp
 import pytest
 
-from custom_components.budbee.api import BudbeeApiClient, BudbeeApiError
-
-from .payloads import (
+from custom_components.budbee.tracking.api import BudbeeApiClient, BudbeeApiError
+from tests.payloads import (
     ACTIVE_CODE,
     META_BOX,
     META_DELIVERY,

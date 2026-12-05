@@ -4,11 +4,44 @@
     "step": {
       "user": {
         "title": "Budbee instellen",
-        "description": "Budbee-tracking heeft geen account en geen e-mailadres nodig — de hub wordt direct aangemaakt. Pakketten voeg je daarna toe via de integratie-opties of de service `budbee.track_parcel`."
+        "description": "**Account** haalt de pakketten uit je Budbee-app vanzelf op. **Trackingcodes** heeft geen account nodig: je voegt de trackingcode van elk pakket zelf toe.",
+        "menu_options": {
+          "account": "Account (automatisch importeren)",
+          "tracking": "Trackingcodes"
+        }
+      },
+      "account": {
+        "title": "Inloggen op je Budbee-account",
+        "description": "Vul het telefoonnummer in dat je in de Budbee-app gebruikt, met landcode (bijvoorbeeld +31 6 12345678). Budbee stuurt je een code per sms.",
+        "data": {
+          "phone": "Telefoonnummer"
+        },
+        "data_description": {
+          "phone": "Inclusief landcode: begin met + of 00."
+        }
+      },
+      "code": {
+        "title": "Vul de sms-code in",
+        "description": "Budbee heeft een code gestuurd naar het nummer dat eindigt op {phone_end}.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen bij Budbee",
+        "description": "Budbee accepteert de opgeslagen login voor het nummer dat eindigt op {phone_end} niet meer. Laat een nieuwe sms-code sturen om opnieuw te verbinden."
       }
     },
     "abort": {
-      "already_configured": "Budbee is al ingesteld."
+      "already_configured": "Dit Budbee-account of deze tracking-hub is al ingesteld.",
+      "reauth_successful": "Budbee is opnieuw geauthenticeerd.",
+      "wrong_account": "Die code hoort bij een ander Budbee-account. Log in met het account waarmee deze vermelding is ingesteld."
+    },
+    "error": {
+      "phone_country_code": "Vul het nummer in met landcode, beginnend met + of 00.",
+      "invalid_phone": "Budbee accepteert dit telefoonnummer niet.",
+      "cannot_connect": "Kan Budbee niet bereiken. Probeer het opnieuw.",
+      "invalid_code": "Die code werd niet geaccepteerd. Controleer hem, of ga terug en vraag een nieuwe aan."
     }
   },
   "options": {
@@ -107,6 +140,10 @@
         "contents": {
           "name": "Inhoud",
           "description": "Wat er in het pakket zit, in je eigen woorden. Een lege tekst wist de inhoud."
+        },
+        "config_entry_id": {
+          "name": "Budbee-vermelding",
+          "description": "De tracking-hub of het account waarvoor je dit opslaat. Nodig als nog geen vermelding de code kent."
         }
       }
     }
@@ -166,6 +203,14 @@
       "parcel": {
         "name": "Pakket {barcode}"
       }
+    }
+  },
+  "exceptions": {
+    "tracking_hub_required": {
+      "message": "Voeg eerst de Budbee-tracking-hub toe. Pakketten van een account komen uit de Budbee-app en kun je hier niet toevoegen of verwijderen."
+    },
+    "update_contents_entry_required": {
+      "message": "Geen Budbee-vermelding kent deze code. Kies de vermelding waarvoor je het opslaat."
     }
   }
 }

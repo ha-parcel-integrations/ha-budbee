@@ -20,6 +20,11 @@ from . import BudbeeConfigEntry
 # in public. ``async_redact_data`` matches on key names at any depth, so nested
 # blocks are covered by naming the block.
 TO_REDACT = {
+    # the account login an account entry stores, and its id
+    "jwt",
+    "phone",
+    "consumerId",
+    "orderToken",
     # canonical fields we publish ourselves
     "tracking_code",
     "barcode",
@@ -65,6 +70,7 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data.coordinator
 
     return {
+        "entry_data": async_redact_data(dict(entry.data), TO_REDACT),
         "entry_options": async_redact_data(dict(entry.options), TO_REDACT),
         "polling": {
             "current_tier_minutes": coordinator.current_tier_minutes,

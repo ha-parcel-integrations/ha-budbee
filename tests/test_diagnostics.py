@@ -4,7 +4,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock
 
 from custom_components.budbee.diagnostics import async_get_config_entry_diagnostics
-from custom_components.budbee.parcels import normalize_parcel
+from custom_components.budbee.tracking.parcels import normalize_parcel
 
 from .payloads import ACTIVE_CODE, box_sample
 
@@ -101,3 +101,49 @@ async def test_diagnostics_reports_the_update_interval_in_seconds(hass):
         "current_tier_minutes": 15,
         "update_interval_seconds": 900.0,
     }
+
+
+async def test_diagnostics_redacts_an_account_entry(hass):
+    """The login, the account and the inbox item never reach a public issue."""
+    entry = MagicMock()
+    entry.data = {
+        "source": "account",
+        "phone": "+31600001234",
+        "jwt": "test-token",
+    }
+    entry.options = {"delivered_filter_type": "days"}
+    parcel = normalize_parcel(box_sample())
+    parcel["raw"] = {
+        **parcel["raw"],
+        "account_order": {
+            "orderToken": ACTIVE_CODE,
+            "token": ACTIVE_CODE,
+            "consumerId": "consumer-1",
+            "name": "A Person",
+            "email": "person@example.com",
+            "phoneNumber": "+31600001234",
+            "status": "NotStarted",
+        },
+    }
+    entry.runtime_data.coordinator.data = [parcel]
+    entry.runtime_data.coordinator.delivered = []
+    entry.runtime_data.coordinator.outgoing = []
+    entry.runtime_data.coordinator.delivered_outgoing = []
+    entry.runtime_data.coordinator.delivered_codes = set()
+    entry.runtime_data.coordinator.current_tier_minutes = 45
+    entry.runtime_data.coordinator.update_interval = None
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+
+    redacted = "**REDACTED**"
+    assert result["entry_data"] == {
+        "source": "account",
+        "phone": redacted,
+        "jwt": redacted,
+    }
+    order = result["incoming"][0]["raw"]["account_order"]
+    for key in ("orderToken", "token", "consumerId", "name", "email", "phoneNumber"):
+        assert order[key] == redacted
+    assert order["status"] == "NotStarted"
+    assert "+31600001234" not in repr(result)
+    assert "test-token" not in repr(result)

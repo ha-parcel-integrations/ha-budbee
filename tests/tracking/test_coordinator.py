@@ -12,7 +12,6 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.budbee.api import BudbeeApiError
 from custom_components.budbee.const import (
     CONF_DELIVERED_FILTER_AMOUNT,
     CONF_DELIVERED_FILTER_TYPE,
@@ -24,7 +23,8 @@ from custom_components.budbee.const import (
     STAGGER_MINUTES,
     ParcelStatus,
 )
-from custom_components.budbee.coordinator import (
+from custom_components.budbee.tracking.api import BudbeeApiError
+from custom_components.budbee.tracking.coordinator import (
     BudbeeCoordinator,
     _hottest_tier_minutes,
     _in_quiet_window,
@@ -32,8 +32,7 @@ from custom_components.budbee.coordinator import (
     _next_update_interval,
     _stagger_minutes,
 )
-
-from .payloads import (
+from tests.payloads import (
     ACTIVE_CODE,
     DELIVERED_CODE,
     collected_sample,
@@ -805,7 +804,10 @@ async def test_failed_poll_drops_the_overnight_interval(hass):
     noon = datetime(2026, 1, 15, 12, tzinfo=UTC)
     with (
         patch.object(coordinator, "_async_poll", side_effect=TimeoutError),
-        patch("custom_components.budbee.coordinator.dt_util.now", return_value=noon),
+        patch(
+            "custom_components.budbee.tracking.coordinator.dt_util.now",
+            return_value=noon,
+        ),
         pytest.raises(TimeoutError),
     ):
         await coordinator._async_update_data()

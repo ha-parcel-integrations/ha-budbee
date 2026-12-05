@@ -44,12 +44,31 @@ KNOWN_CAPABILITIES = frozenset(
     }
 )
 
-# Which optional contract fields this carrier's API actually populates — feeds
-# the comparison table on the docs site. Keep in lockstep with
-# normalize_parcel() in parcels.py: everything not listed here comes back as a
-# literal None there. Budbee never exposes weight/dimensions and has no
-# working history route, but does report a locker name and a delivery window.
-CAPABILITIES = frozenset({"delivery_window", "pickup_point", "url"})
+# Which optional contract fields each source populates — feeds the comparison
+# table on the docs site, whose generator parses this exact constant name. Keep
+# in lockstep with normalize_parcel() in tracking/parcels.py: everything not
+# listed comes back as a literal None there. Budbee never exposes
+# weight/dimensions and has no working history route, but does report a locker
+# name and a delivery window. Both sources claim the same set because the
+# account source reads every parcel through the tracking route.
+CAPABILITIES_BY_VARIANT = {
+    "Tracking": frozenset({"delivery_window", "pickup_point", "url"}),
+    "Account": frozenset({"delivery_window", "pickup_point", "url"}),
+}
+CAPABILITIES = CAPABILITIES_BY_VARIANT["Tracking"]
+
+# Which source an entry reads, chosen from the setup menu. Every entry created
+# before the account source existed is a tracking hub without this key, so a
+# missing CONF_SOURCE must always read as SOURCE_TRACKING — the other way round
+# would turn every existing hub into an empty account hub on upgrade.
+CONF_SOURCE = "source"
+SOURCE_TRACKING = "tracking"
+SOURCE_ACCOUNT = "account"
+
+# Account entries store the phone number (for reauth) and the app token, and
+# nothing else from the login response.
+CONF_PHONE = "phone"
+CONF_JWT = "jwt"
 
 # Where users report something we do not recognise yet — an unmapped status, an
 # order type outside the two known ones, a payload shape we did not expect.
@@ -78,6 +97,27 @@ BOX_URL = f"{API_BASE}/box/{{tracking_code}}"
 ORDER_URL = f"{API_BASE}/v3/orders/{{tracking_code}}"
 TRACKING_URL = "https://track.budbee.com/{tracking_code}"
 
+# The Budbee app's account routes, on the same host. The inbox routes refuse a
+# request without the app's own headers, and that refusal reads like an auth
+# failure, so every account request sends them.
+START_LOGIN_URL = f"{API_BASE}/v2/consumers/start-registration/sms"
+COMPLETE_LOGIN_URL = f"{API_BASE}/v2/consumers/complete-registration"
+ME_URL = f"{API_BASE}/consumers/me"
+ACTIVE_ORDERS_URL = f"{API_BASE}/consumers/orders/active"
+INACTIVE_ORDERS_URL = f"{API_BASE}/consumers/orders/inactive"
+APP_VERSION = "5.34.4"
+APP_BUILD_NUMBER = "500"
+APP_OS = "android"
+APP_LOCALE = "nl-NL"
+APP_HEADERS = {
+    "Budbee-client": "native",
+    "App-Version": APP_VERSION,
+    "App-Native-Version": APP_VERSION,
+    "App-Native-Buildnumber": APP_BUILD_NUMBER,
+    "App-OS": APP_OS,
+    "App-Locale": APP_LOCALE,
+}
+
 # ``meta.type`` — which read route serves the order, and which status map
 # applies to it. A closed two-value enum.
 ORDER_TYPE_BOX = "BOX"  # to a locker; read via BOX_URL
@@ -97,9 +137,8 @@ OUTGOING_CONSIGNMENT_TYPES = frozenset({"RETURN", "ON_DEMAND_PICKUP"})
 # says, and it is the one outgoing signal that appears in both status maps.
 STATUS_COLLECTED_SHIPPING_LABEL = "CollectedShippingLabel"
 
-# Tracked parcels live in the config entry options as a list of
-# ``{tracking_code}`` dicts — this carrier has no account or parcel feed, so the
-# user enters the codes themselves. Kept as dicts so future per-parcel fields
+# A tracking hub's parcels live in the config entry options as a list of
+# ``{tracking_code}`` dicts — the user enters the codes themselves. Kept as dicts so future per-parcel fields
 # slot in without an options migration.
 CONF_PARCELS = "parcels"
 CONF_TRACKING_CODE = "tracking_code"
@@ -123,10 +162,10 @@ QUIET_WINDOW_END_HOUR = 6
 # Cadence while polling is active (minutes). Hot = at least one tracked,
 # not-yet-delivered parcel (incoming or outgoing) is out_for_delivery within
 # HOT_LOOKAHEAD_HOURS of its planned_from (or has no planned_from at all);
-# mid = anything else still in flight. This is a barcode-based coordinator
-# (Section 2.1): when every tracked parcel is delivered, or nothing is
-# tracked, polling stops entirely instead of falling to the mid tier — see
-# coordinator.py's ``_hottest_tier_minutes``.
+# mid = anything else still in flight. A tracking hub stops polling entirely
+# when every tracked parcel is delivered or nothing is tracked (see
+# tracking/coordinator.py's ``_hottest_tier_minutes``); an account hub never
+# stops, because a new parcel can appear in its inbox at any time.
 HOT_INTERVAL_MINUTES = 15
 MID_INTERVAL_MINUTES = 45
 HOT_LOOKAHEAD_HOURS = 1

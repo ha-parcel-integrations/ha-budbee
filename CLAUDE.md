@@ -53,14 +53,51 @@ canonical mapping. Do not duplicate them here.
   locker orders too. `meta` is cached per code in the client (an order does not
   change type), so a steady poll is one request per parcel.
 - **Two failure conventions.** The `/v3/*` routes report `ORDER_NOT_FOUND`
-  inside an **HTTP 200** envelope; `/box/` answers a real **404**. `api.py`
+  inside an **HTTP 200** envelope; `/box/` answers a real **404**. `tracking/api.py`
   checks both, and either means "unknown code" → `None` → pending placeholder,
   never an error.
-- **No credential, on purpose.** Budbee's tracking page asks for an e-mail as
-  well; that only unmasks `consumer.*` / `consumerAddress.*` in the response —
-  which is the HA user's own data and nothing a sensor reads. So there is no
-  auth-error path, no token cache and no reauth flow here. If `receiver` is ever
-  wanted, it is an *optional* extra field, never a required one.
+- **Two sources, two kinds of entry.** The setup menu offers an **account**
+  (phone + SMS code, the Budbee app inbox) and a **tracking hub** (codes the
+  user enters). Code lives in `tracking/` and `account/`; root `api.py`,
+  `coordinator.py` and `parcels.py` are re-export shims for old import paths,
+  guarded by `test_compat_imports.py`. **A missing `CONF_SOURCE` means
+  `SOURCE_TRACKING`**: every entry from before the account source is a hub, and reading it the
+  other way round turns each into an empty account. The manifest has no
+  `single_config_entry`: the hub stays a singleton through the fixed unique id
+  `budbee_tracking` (old hubs get it in the minor-version-2 migration), and
+  accounts are one entry per `consumerId`.
+- **The tracking hub has no credential, on purpose.** Budbee's tracking page
+  asks for an e-mail as well; that only unmasks `consumer.*` /
+  `consumerAddress.*` in the response — which is the HA user's own data and
+  nothing a sensor reads. If `receiver` is ever wanted, it is an *optional*
+  extra field, never a required one.
+- **The account token never expires and is never refreshed.** It is stored
+  with the phone number (for reauth) and nothing else from the login answer —
+  no name, no e-mail. A bad token is **not** an error on the inbox routes: they
+  answer an empty list. So the account coordinator calls `/consumers/me` before
+  every inbox read and turns `FAILED` into `ConfigEntryAuthFailed`; drop that
+  check and an expired login silently empties every sensor. The inbox routes
+  also need the app's own headers (`APP_HEADERS` in `const.py`), or they answer
+  `BAD_REQUEST`, which looks like an auth failure and is not one.
+- **The account reads every parcel through the tracking route.** The inbox
+  only yields order tokens (`orderToken`, then `token`, then `trackingId`);
+  status and payload come from the same client and `normalize_parcel` as the
+  hub, so both sources publish the same parcel for the same order. The inbox
+  item rides along as `raw["account_order"]`, attached after normalising so it
+  does not trip the unknown-field warning. Finished (`inactive`) orders are
+  read once and cached in memory; one that does not read as delivered is left
+  out with a WARNING rather than sitting among the incoming parcels for good.
+  Every account parcel is incoming, and an account never stops polling.
+- **The inbox item has never been seen.** The account was built on an empty
+  account, so `account/parcels.py` warns once with the first item's key set
+  and value types, once for an item without a token (keys only), once for
+  anything that looks like a direction, and once per status of a finished
+  order that is not delivered. `account/client.py` warns once with the HTTP
+  status and `errorCode` of a rejected SMS code (that answer is unseen too).
+- **`track_parcel` / `untrack_parcel` act on the tracking hub only** and raise
+  the translated `tracking_hub_required` without one; `update_contents` works
+  on every entry, with an optional `config_entry_id` when the code is ambiguous.
+  The services go when the last loaded entry unloads.
 - **`*****` is not a name.** The keyless read returns Budbee's mask literal for
   the recipient. `unmasked()` turns it into `None`; without it every parcel
   would report a receiver of `*****`.
@@ -103,7 +140,7 @@ canonical mapping. Do not duplicate them here.
   has been seen on a live shipment. The coordinator logs a one-shot WARNING the
   first time it classifies anything as outgoing, per the pre-1.0 rule.
 - **Door deliveries are reconstructed.** No `DELIVERY` order has been read on
-  the wire. `api.py` warns (keys only — that payload carries an address and a
+  the wire. `tracking/api.py` warns (keys only — that payload carries an address and a
   door code) when the envelope has no `conspectus`, and an unknown `meta.type`
   warns and then tries both read routes rather than dropping the parcel.
 - **Never surface `system`.** `meta.system` is an internal backend name and
@@ -121,9 +158,10 @@ canonical mapping. Do not duplicate them here.
   valuable one — a **full `path: type` structure dump of any home delivery**,
   keyed on the shape so a richer payload reports again. Types only, never
   values. Locker orders deliberately get no dump: that payload is confirmed,
-  and a 100-line WARNING for it would be noise. `_warn_once()` in `api.py` /
-  `parcels.py` backs all of it; `tests/conftest.py` clears the sets between
-  tests.
+  and a 100-line WARNING for it would be noise. `_warn_once()` in
+  `tracking/api.py`, `tracking/parcels.py`, `account/client.py` and
+  `account/parcels.py` backs all of it; `tests/conftest.py` clears the sets
+  between tests.
   **Retired in 0.10.0:** the "first collected locker parcel" WARNING (did
   `deliveredAt` mean drop or collection?) — confirmed live 2026-08-08 as the
   collection timestamp, not the drop; see
@@ -131,7 +169,8 @@ canonical mapping. Do not duplicate them here.
 - **Redaction is stricter than elsewhere.** Besides the recipient, the payload
   carries locker coordinates and — on a door delivery — `identification.code`
   and `deliveryPinCode`. Those are physical access codes; a diagnostics file
-  with one in it is a key posted in public.
+  with one in it is a key posted in public. An account entry adds `jwt`,
+  `phone`, `consumerId` and every `orderToken` / `token` in the inbox item.
 
 ## Running tests
 

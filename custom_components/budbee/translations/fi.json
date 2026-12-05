@@ -4,11 +4,44 @@
     "step": {
       "user": {
         "title": "Määritä Budbee",
-        "description": "Budbee-seuranta ei vaadi tiliä eikä sähköpostiosoitetta – keskus luodaan heti. Lisää paketteja myöhemmin integraation asetusten tai `budbee.track_parcel`-palvelun kautta."
+        "description": "**Tili** tuo Budbee-sovelluksesi paketit automaattisesti. **Seurantakoodit** ei vaadi tiliä: lisäät jokaisen paketin seurantakoodin itse.",
+        "menu_options": {
+          "account": "Tili (automaattinen tuonti)",
+          "tracking": "Seurantakoodit"
+        }
+      },
+      "account": {
+        "title": "Kirjaudu Budbee-tilillesi",
+        "description": "Anna puhelinnumero, jota käytät Budbee-sovelluksessa, maatunnuksen kanssa (esimerkiksi +358 40 1234567). Budbee lähettää sinulle koodin tekstiviestillä.",
+        "data": {
+          "phone": "Puhelinnumero"
+        },
+        "data_description": {
+          "phone": "Lisää maatunnus: aloita merkillä + tai 00."
+        }
+      },
+      "code": {
+        "title": "Anna tekstiviestikoodi",
+        "description": "Budbee lähetti koodin numeroon, jonka lopussa on {phone_end}.",
+        "data": {
+          "code": "Koodi"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Kirjaudu Budbeehen uudelleen",
+        "description": "Budbee ei enää hyväksy tallennettua kirjautumista numerolle, jonka lopussa on {phone_end}. Lähetä uusi tekstiviestikoodi yhdistääksesi uudelleen."
       }
     },
     "abort": {
-      "already_configured": "Budbee on jo määritetty."
+      "already_configured": "Tämä Budbee-tili tai seurantakeskus on jo määritetty.",
+      "reauth_successful": "Budbee todennettiin uudelleen.",
+      "wrong_account": "Koodi kuuluu toiselle Budbee-tilille. Kirjaudu tilillä, jolla tämä merkintä määritettiin."
+    },
+    "error": {
+      "phone_country_code": "Anna numero maatunnuksen kanssa, alkaen merkillä + tai 00.",
+      "invalid_phone": "Budbee ei hyväksy tätä puhelinnumeroa.",
+      "cannot_connect": "Budbeehen ei saatu yhteyttä. Yritä uudelleen.",
+      "invalid_code": "Koodia ei hyväksytty. Tarkista se tai palaa takaisin ja pyydä uusi."
     }
   },
   "options": {
@@ -107,6 +140,10 @@
         "contents": {
           "name": "Sisältö",
           "description": "Mitä paketissa on, omin sanoin. Tyhjä teksti tyhjentää sen."
+        },
+        "config_entry_id": {
+          "name": "Budbee-merkintä",
+          "description": "Seurantakeskus tai tili, jolle tämä tallennetaan. Tarvitaan, kun mikään merkintä ei vielä tunne koodia."
         }
       }
     }
@@ -166,6 +203,14 @@
       "parcel": {
         "name": "Paketti {barcode}"
       }
+    }
+  },
+  "exceptions": {
+    "tracking_hub_required": {
+      "message": "Lisää ensin Budbeen seurantakeskus. Tilin paketit tulevat Budbee-sovelluksesta, eikä niitä voi lisätä tai poistaa täällä."
+    },
+    "update_contents_entry_required": {
+      "message": "Mikään Budbee-merkintä ei tunne tätä koodia. Valitse merkintä, jolle se tallennetaan."
     }
   }
 }

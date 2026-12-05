@@ -4,11 +4,44 @@
     "step": {
       "user": {
         "title": "Configurer Budbee",
-        "description": "Le suivi Budbee ne nécessite ni compte ni adresse e-mail — le hub est créé immédiatement. Vous ajoutez les colis ensuite via les options de l'intégration ou le service `budbee.track_parcel`."
+        "description": "**Compte** importe automatiquement les colis de votre application Budbee. **Codes de suivi** ne nécessite aucun compte : vous ajoutez vous-même le code de suivi de chaque colis.",
+        "menu_options": {
+          "account": "Compte (import automatique)",
+          "tracking": "Codes de suivi"
+        }
+      },
+      "account": {
+        "title": "Se connecter à votre compte Budbee",
+        "description": "Saisissez le numéro de téléphone que vous utilisez dans l'application Budbee, avec l'indicatif du pays (par exemple +32 470 12 34 56). Budbee vous enverra un code par SMS.",
+        "data": {
+          "phone": "Numéro de téléphone"
+        },
+        "data_description": {
+          "phone": "Incluez l'indicatif du pays : commencez par + ou 00."
+        }
+      },
+      "code": {
+        "title": "Saisir le code SMS",
+        "description": "Budbee a envoyé un code au numéro se terminant par {phone_end}.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Se reconnecter à Budbee",
+        "description": "Budbee n'accepte plus la connexion enregistrée pour le numéro se terminant par {phone_end}. Envoyez un nouveau code SMS pour vous reconnecter."
       }
     },
     "abort": {
-      "already_configured": "Budbee est déjà configuré."
+      "already_configured": "Ce compte Budbee ou ce hub de suivi est déjà configuré.",
+      "reauth_successful": "Budbee a été réauthentifié avec succès.",
+      "wrong_account": "Ce code appartient à un autre compte Budbee. Connectez-vous avec le compte utilisé pour configurer cette entrée."
+    },
+    "error": {
+      "phone_country_code": "Saisissez le numéro avec l'indicatif du pays, en commençant par + ou 00.",
+      "invalid_phone": "Budbee n'accepte pas ce numéro de téléphone.",
+      "cannot_connect": "Impossible de joindre Budbee. Veuillez réessayer.",
+      "invalid_code": "Ce code n'a pas été accepté. Vérifiez-le, ou revenez en arrière pour en demander un nouveau."
     }
   },
   "options": {
@@ -107,6 +140,10 @@
         "contents": {
           "name": "Contenu",
           "description": "Ce que contient le colis, avec vos propres mots. Un texte vide l'efface."
+        },
+        "config_entry_id": {
+          "name": "Entrée Budbee",
+          "description": "Le hub de suivi ou le compte pour lequel enregistrer ceci. Nécessaire si aucune entrée ne connaît encore le code."
         }
       }
     }
@@ -166,6 +203,14 @@
       "parcel": {
         "name": "Colis {barcode}"
       }
+    }
+  },
+  "exceptions": {
+    "tracking_hub_required": {
+      "message": "Ajoutez d'abord le hub de suivi Budbee. Les colis d'un compte viennent de l'application Budbee et ne peuvent pas être ajoutés ni retirés ici."
+    },
+    "update_contents_entry_required": {
+      "message": "Aucune entrée Budbee ne connaît ce code. Choisissez l'entrée pour laquelle l'enregistrer."
     }
   }
 }

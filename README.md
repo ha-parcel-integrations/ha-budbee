@@ -11,7 +11,7 @@
 >
 > 💬 Questions or feedback? Join the discussion on the [Home Assistant community](https://community.home-assistant.io/t/packages-postnl-dhl-nl-dpd-and-gls-parcel-integration/112433/).
 
-A custom Home Assistant integration that tracks your [Budbee](https://budbee.com) parcels — home deliveries and Budbee Box lockers, in the Netherlands, Belgium, Sweden, Denmark, Finland and Norway. No account is needed, and no e-mail address either: you enter the tracking or order number and that is it.
+A custom Home Assistant integration that tracks your [Budbee](https://budbee.com) parcels — home deliveries and Budbee Box lockers, in the Netherlands, Belgium, Sweden, Denmark, Finland and Norway. Either sign in with the phone number of your Budbee app account and your parcels appear by themselves, or skip the account and enter each tracking or order number yourself.
 
 ## Contents
 
@@ -36,11 +36,12 @@ A custom Home Assistant integration that tracks your [Budbee](https://budbee.com
 
 ## Features
 
-- Track any number of Budbee parcels by tracking code — no account needed
+- **Account**: sign in with your phone number and an SMS code, and the parcels in your Budbee app appear by themselves (new, see the note under [Configuration](#configuration))
+- **Tracking codes**: track any number of Budbee parcels by tracking code — no account needed
 - Per-parcel sensor with the canonical status (`registered` / `in_transit` / `out_for_delivery` / `delivered` / …), the carrier's own status text, the expected delivery window and a tracking deep-link
 - Summary sensors: incoming parcels, next delivery, recently delivered parcels
 - Read-only **Deliveries** calendar with the expected delivery windows
-- `budbee.track_parcel` / `budbee.untrack_parcel` services, so a dashboard button can add a parcel
+- `budbee.track_parcel` / `budbee.untrack_parcel` services, so a dashboard button can add a parcel to the tracking-code hub
 - `budbee.update_contents` service (and a `contents` field on `track_parcel`) to note what is in a parcel; it titles the calendar event and shows on the next-delivery sensor
 - Events + device triggers for no-code automations (parcel registered, status changed, delivered, delivery time changed)
 - Parcels you *send* back through Budbee get their own summary sensors and events
@@ -49,9 +50,11 @@ A custom Home Assistant integration that tracks your [Budbee](https://budbee.com
 
 ## Requirements
 
-- A Budbee parcel and its tracking or order number, from the shipping
-  confirmation or the tracking link the shop sent you — no account and no
-  e-mail address needed
+- For the account: the phone number you use in the Budbee app, and that phone
+  to receive the SMS code
+- For tracking codes: a Budbee parcel and its tracking or order number, from
+  the shipping confirmation or the tracking link the shop sent you — no
+  account and no e-mail address needed
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -75,7 +78,19 @@ Copy `custom_components/budbee` into your `config/custom_components/` folder and
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=budbee)
 
-Or set it up by hand: add the integration via **Settings → Devices & Services → Add Integration → Budbee**. There is nothing to fill in: the hub is created immediately (Budbee tracking needs no account).
+Or set it up by hand: add the integration via **Settings → Devices & Services → Add Integration → Budbee**, then choose how to follow your parcels.
+
+### Account
+
+Enter the phone number of your Budbee app account with its country code (`+31 6 …` or `0031 6 …`; a number starting with `06` is refused, because Budbee needs the country). Budbee texts you a code; enter it on the next screen. The integration then shows every parcel in your Budbee inbox: current orders are polled, finished ones are read once. Only the token Budbee hands out and the phone number (for signing in again) are stored. The entry is named after the last four digits of the number, and each account you add gets its own entry.
+
+Budbee's login does not expire on a schedule. If Budbee stops accepting it, Home Assistant asks you to sign in again with a new SMS code.
+
+**The account source has not seen a real parcel yet.** It was built against an empty Budbee account, so the first parcel that shows up logs a warning listing the field names of the inbox order (no values) and asks you to report it. Every account parcel is shown as incoming. A finished order that Budbee does not report as delivered is left out and logged.
+
+### Tracking codes
+
+There is nothing to fill in: the hub is created immediately (Budbee tracking needs no account). There is one tracking-code hub per installation.
 
 Then add parcels via the integration's **Configure** dialog, the [`budbee.track_parcel`](#services) service, or a [dashboard button](examples/dashboards/add_parcel_card.yaml). The tracking code is the order number in your shipping confirmation, or the last part of the `track.budbee.com/…` link the shop sent you.
 
@@ -87,8 +102,8 @@ Open **Configure** on the integration entry:
 
 | Section | Option | Default | Description |
 |---|---|---|---|
-| Parcels | Add / remove | — | Manage the tracked tracking codes. Changes apply immediately, no restart. |
-| Delivered parcels | Filter by / amount | last 7 days | How long delivered parcels stay visible on the delivered sensor. |
+| Parcels | Add / remove | — | Tracking-code hub only: manage the tracked tracking codes. Changes apply immediately, no restart. |
+| Settings | Delivered parcels: filter by / amount | last 7 days | How long delivered parcels stay visible on the delivered sensor. |
 
 There is no *parcel history* option here, unlike the other integrations in the family: Budbee publishes no event timeline, so every parcel's `history` attribute is `null`.
 
@@ -105,15 +120,17 @@ are actually doing:
   today, starting an hour before its delivery window opens (or immediately if
   no window is known yet).
 - **Normal (every 45 minutes)** — for anything else still on its way.
-- **Fully paused** — once every tracked parcel has been delivered, or nothing
-  is tracked at all, polling stops until you add a parcel back (adding one
-  always triggers an immediate check, regardless of the pause).
+- **Fully paused** (tracking-code hub only) — once every tracked parcel has
+  been delivered, or nothing is tracked at all, polling stops until you add a
+  parcel back (adding one always triggers an immediate check, regardless of
+  the pause). An account never pauses: a new order can appear in the inbox at
+  any time, so it keeps the normal cadence.
 - A small, fixed per-hub offset is added on top, so not every Budbee hub out
   there polls at exactly the same second.
 
 ## Removal
 
-Standard HA removal applies: **Settings → Devices & Services → Budbee → ⋮ → Delete**. Nothing is stored on Budbee's side.
+Standard HA removal applies: **Settings → Devices & Services → Budbee → ⋮ → Delete**. The tracking-code hub stores nothing on Budbee's side; an account entry only signed in, the same way the Budbee app does.
 
 ## Sensors
 
@@ -128,6 +145,8 @@ Standard HA removal applies: **Settings → Devices & Services → Budbee → �
 | `sensor.budbee_outgoing_parcels` | Parcels you are sending back through Budbee |
 | `sensor.budbee_delivered_outgoing_parcels` | Recently completed outgoing parcels |
 | `sensor.budbee_last_successful_update` | Diagnostic: when Budbee was last polled successfully |
+
+The names above are the tracking-code hub's. An account's entities carry its entry name, for example `sensor.budbee_1234_incoming_parcels`.
 
 A delivered parcel moves from its per-parcel sensor to the delivered sensor automatically.
 
@@ -178,9 +197,11 @@ Every payload is the full normalised parcel plus the hub's `device_id`. Events a
 
 | Service | Fields | Description |
 |---|---|---|
-| `budbee.track_parcel` | `tracking_code`, `contents` (optional) | Start tracking a parcel |
-| `budbee.untrack_parcel` | `tracking_code` | Stop tracking a parcel |
-| `budbee.update_contents` | `tracking_code`, `contents` | Set, replace or clear (empty text) a note on what is in a parcel |
+| `budbee.track_parcel` | `tracking_code`, `contents` (optional) | Start tracking a parcel on the tracking-code hub |
+| `budbee.untrack_parcel` | `tracking_code` | Stop tracking a parcel on the tracking-code hub |
+| `budbee.update_contents` | `tracking_code`, `contents`, `config_entry_id` (optional) | Set, replace or clear (empty text) a note on what is in a parcel, on the hub or an account |
+
+`track_parcel` and `untrack_parcel` need the tracking-code hub; an account's parcels come from the Budbee app. With more than one entry, `update_contents` stores the note on every entry that lists the code, and asks for `config_entry_id` when none does.
 
 The `contents` text is stored locally, never sent to Budbee, and fills the parcel's `contents` field; it titles the parcel's calendar event and shows on the next-delivery sensor.
 
@@ -228,7 +249,7 @@ All third-party trademarks, trade names, product names, logos, and other brand a
 
 This integration may rely on public, unofficial, or undocumented carrier interfaces, accessed with your own account or API key where required. These may change or be withdrawn without notice and may be subject to Budbee's terms. Data is sent only to Budbee's own services or those of its group; this project operates no servers of its own. You are responsible for ensuring that your use complies with applicable law and those terms. Use is at your own risk; see the [licence](LICENSE) for warranty limitations.
 
-This integration uses the same public tracking endpoint as Budbee's own consumer tracking page, and reads only. Be gentle with the polling interval.
+The tracking-code hub uses the same public tracking endpoint as Budbee's own consumer tracking page; the account uses the routes of Budbee's own app. Both only read. Be gentle with the polling interval.
 
 ## Contributing
 

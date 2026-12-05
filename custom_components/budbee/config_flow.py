@@ -1,12 +1,20 @@
-"""Config flow for the Budbee parcel tracker integration."""
+"""Config flow for the Budbee parcel tracker integration.
+
+Two sources, picked from a menu: a tracking hub (codes the user enters, no
+credential) and an account (phone number plus an SMS code, whose inbox feeds
+the parcels). Only the account can need a reauth.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
 import re
 from typing import Any
 
+import aiohttp
 from homeassistant.config_entries import (
+    SOURCE_REAUTH,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -14,19 +22,72 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
+from .account.client import (
+    BudbeeAccountClient,
+    BudbeeInvalidCodeError,
+    BudbeeInvalidPhoneError,
+)
 from .const import (
     CONF_DELIVERED_FILTER_AMOUNT,
     CONF_DELIVERED_FILTER_TYPE,
+    CONF_JWT,
     CONF_PARCELS,
+    CONF_PHONE,
+    CONF_SOURCE,
     CONF_TRACKING_CODE,
     DEFAULT_DELIVERED_FILTER_AMOUNT,
     DEFAULT_DELIVERED_FILTER_TYPE,
     DOMAIN,
+    SOURCE_ACCOUNT,
+    SOURCE_TRACKING,
 )
+from .tracking.api import BudbeeApiError
 
 _LOGGER = logging.getLogger(__name__)
+
+CONF_CODE = "code"
+
+_PHONE_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_PHONE): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.TEL)
+        )
+    }
+)
+# Text, not a number, so a code with a leading zero survives.
+_CODE_SCHEMA = vol.Schema({vol.Required(CONF_CODE): selector.TextSelector()})
+
+# E.164 allows at most 15 digits after the country code's plus sign.
+_E164 = re.compile(r"\+[1-9]\d{6,14}")
+
+
+def normalize_phone(value: str) -> str:
+    """Return the number as ``+`` and digits, turning a leading ``00`` into ``+``."""
+    text = re.sub(r"[\s\-().]", "", value or "")
+    if text.startswith("00"):
+        text = "+" + text[2:]
+    return text
+
+
+def phone_error(phone: str) -> str | None:
+    """Return the form error for a normalised number, or ``None`` when valid.
+
+    Budbee wants the number with its country code, and there is no reliable
+    way to guess the country of a national number such as ``06…``.
+    """
+    if not phone.startswith("+"):
+        return "phone_country_code"
+    if not _E164.fullmatch(phone):
+        return "invalid_phone"
+    return None
+
+
+def account_title(phone: str) -> str:
+    """Return the entry title, which shows only the number's last four digits."""
+    return f"Budbee (…{phone[-4:]})"
 
 
 def normalize_tracking_code(value: str) -> str:
@@ -53,6 +114,11 @@ class BudbeeConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the UI-driven configuration flow for the Budbee integration."""
 
     VERSION = 1
+    MINOR_VERSION = 2
+
+    def __init__(self) -> None:
+        """Initialise transient flow state."""
+        self._phone = ""
 
     @staticmethod
     @callback
@@ -65,30 +131,140 @@ class BudbeeConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create the Budbee hub — single instance, no input needed.
+        """Offer the two sources."""
+        return self.async_show_menu(
+            step_id="user", menu_options=[SOURCE_ACCOUNT, SOURCE_TRACKING]
+        )
+
+    async def async_step_tracking(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create the tracking hub — one per installation, no input needed.
 
         Tracking is keyed on the tracking code alone: Budbee's tracking page
         also asks for the e-mail address the order was placed with, but that
-        second factor only unmasks the recipient's own name, address and phone
-        in the response — nothing a parcel sensor reads. Not asking for it is
-        both a smaller ask and one less third-party e-mail address stored in a
-        Home Assistant config entry.
-
-        So there is nothing to ask at setup: the entry is created straight away
-        and parcels are added afterwards via the options flow, the
-        ``budbee.track_parcel`` service or a dashboard button.
-        ``single_config_entry`` in the manifest enforces one hub.
+        only unmasks the recipient's own name, address and phone in the
+        response — nothing a parcel sensor reads. Parcels are added afterwards
+        via the options flow, the ``budbee.track_parcel`` service or a
+        dashboard button. The fixed unique id keeps the hub a singleton while
+        account entries stay one per Budbee account.
         """
-        await self.async_set_unique_id(DOMAIN)
+        await self.async_set_unique_id(f"{DOMAIN}_{SOURCE_TRACKING}")
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title="Budbee",
-            data={},
+            data={CONF_SOURCE: SOURCE_TRACKING},
             options={
                 CONF_PARCELS: [],
                 CONF_DELIVERED_FILTER_TYPE: DEFAULT_DELIVERED_FILTER_TYPE,
                 CONF_DELIVERED_FILTER_AMOUNT: DEFAULT_DELIVERED_FILTER_AMOUNT,
             },
+        )
+
+    async def async_step_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Step 1: collect the phone number and have Budbee text a code."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            phone = normalize_phone(user_input[CONF_PHONE])
+            if (error := phone_error(phone)) is not None or (
+                error := await self._async_send_code(phone)
+            ) is not None:
+                errors["base"] = error
+            else:
+                self._phone = phone
+                return await self.async_step_code()
+
+        return self.async_show_form(
+            step_id=SOURCE_ACCOUNT,
+            data_schema=self.add_suggested_values_to_schema(
+                _PHONE_SCHEMA, user_input or {}
+            ),
+            errors=errors,
+        )
+
+    async def _async_send_code(self, phone: str) -> str | None:
+        """Ask Budbee for an SMS code; return a form error, or ``None``."""
+        client = BudbeeAccountClient(async_get_clientsession(self.hass))
+        try:
+            await client.async_start_login(phone)
+        except BudbeeInvalidPhoneError:
+            return "invalid_phone"
+        except (BudbeeApiError, aiohttp.ClientError):
+            return "cannot_connect"
+        return None
+
+    async def async_step_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Step 2: exchange the SMS code for the account token."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            client = BudbeeAccountClient(async_get_clientsession(self.hass))
+            try:
+                login = await client.async_complete_login(
+                    self._phone, str(user_input[CONF_CODE]).strip()
+                )
+            except BudbeeInvalidCodeError:
+                errors["base"] = "invalid_code"
+            except (BudbeeApiError, aiohttp.ClientError):
+                errors["base"] = "cannot_connect"
+            else:
+                return await self._async_finish(login)
+
+        return self.async_show_form(
+            step_id="code",
+            data_schema=_CODE_SCHEMA,
+            errors=errors,
+            description_placeholders={"phone_end": self._phone[-4:]},
+        )
+
+    async def _async_finish(self, login: dict[str, str]) -> ConfigFlowResult:
+        """Create the account entry, or update the one being reauthenticated."""
+        await self.async_set_unique_id(login["consumerId"])
+        data = {
+            CONF_SOURCE: SOURCE_ACCOUNT,
+            CONF_PHONE: self._phone,
+            CONF_JWT: login["jwt"],
+        }
+        if self.source == SOURCE_REAUTH:
+            self._abort_if_unique_id_mismatch(reason="wrong_account")
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data=data
+            )
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=account_title(self._phone),
+            data=data,
+            options={
+                CONF_DELIVERED_FILTER_TYPE: DEFAULT_DELIVERED_FILTER_TYPE,
+                CONF_DELIVERED_FILTER_AMOUNT: DEFAULT_DELIVERED_FILTER_AMOUNT,
+            },
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start reauth: Budbee no longer accepts the stored login."""
+        self._phone = str(entry_data.get(CONF_PHONE, ""))
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Text a new code to the stored number."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if (error := await self._async_send_code(self._phone)) is not None:
+                errors["base"] = error
+            else:
+                return await self.async_step_code()
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            errors=errors,
+            description_placeholders={"phone_end": self._phone[-4:]},
         )
 
 
@@ -105,10 +281,15 @@ class BudbeeOptionsFlowHandler(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Offer parcel management separately from integration settings."""
-        return self.async_show_menu(
-            step_id="init", menu_options=["parcels", "settings"]
-        )
+        """Offer parcel management separately from integration settings.
+
+        An account's parcels come from its inbox, so only a tracking hub gets
+        the parcel list.
+        """
+        menu_options = ["settings"]
+        if self.config_entry.data.get(CONF_SOURCE, SOURCE_TRACKING) == SOURCE_TRACKING:
+            menu_options.insert(0, "parcels")
+        return self.async_show_menu(step_id="init", menu_options=menu_options)
 
     async def async_step_parcels(
         self, user_input: dict[str, Any] | None = None

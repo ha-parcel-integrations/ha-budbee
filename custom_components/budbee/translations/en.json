@@ -4,11 +4,44 @@
     "step": {
       "user": {
         "title": "Set up Budbee",
-        "description": "Budbee tracking needs no account and no e-mail address — the hub is created right away. Add parcels afterwards via the integration options or the `budbee.track_parcel` service."
+        "description": "**Account** imports the parcels in your Budbee app by itself. **Tracking codes** needs no account: you add each parcel's tracking code yourself.",
+        "menu_options": {
+          "account": "Account (automatic import)",
+          "tracking": "Tracking codes"
+        }
+      },
+      "account": {
+        "title": "Sign in to your Budbee account",
+        "description": "Enter the phone number you use in the Budbee app, with its country code (for example +31 6 12345678). Budbee will text you a code.",
+        "data": {
+          "phone": "Phone number"
+        },
+        "data_description": {
+          "phone": "Include the country code: start with + or 00."
+        }
+      },
+      "code": {
+        "title": "Enter the SMS code",
+        "description": "Budbee texted a code to the number ending in {phone_end}.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to Budbee again",
+        "description": "Budbee no longer accepts the stored login for the number ending in {phone_end}. Send a new SMS code to reconnect."
       }
     },
     "abort": {
-      "already_configured": "Budbee is already set up."
+      "already_configured": "This Budbee account or tracking hub is already set up.",
+      "reauth_successful": "Budbee was reauthenticated successfully.",
+      "wrong_account": "That code belongs to a different Budbee account. Sign in with the account this entry was set up for."
+    },
+    "error": {
+      "phone_country_code": "Enter the number with its country code, starting with + or 00.",
+      "invalid_phone": "Budbee does not accept this phone number.",
+      "cannot_connect": "Could not reach Budbee. Please try again.",
+      "invalid_code": "That code was not accepted. Check it, or go back and request a new one."
     }
   },
   "options": {
@@ -107,6 +140,10 @@
         "contents": {
           "name": "Contents",
           "description": "What is in the parcel, in your own words. An empty text clears it."
+        },
+        "config_entry_id": {
+          "name": "Budbee entry",
+          "description": "The tracking hub or account to store this for. Needed when no entry lists the code yet."
         }
       }
     }
@@ -166,6 +203,14 @@
       "parcel": {
         "name": "Parcel {barcode}"
       }
+    }
+  },
+  "exceptions": {
+    "tracking_hub_required": {
+      "message": "Add the Budbee tracking hub first. Account parcels come from the Budbee app and cannot be added or removed here."
+    },
+    "update_contents_entry_required": {
+      "message": "No Budbee entry lists this code. Choose the entry to store it for."
     }
   }
 }

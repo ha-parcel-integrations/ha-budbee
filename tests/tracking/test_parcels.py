@@ -20,7 +20,7 @@ from custom_components.budbee.const import (
     ORDER_TYPE_DELIVERY,
     ParcelStatus,
 )
-from custom_components.budbee.parcels import (
+from custom_components.budbee.tracking.parcels import (
     apply_delivered_filter,
     describe_structure,
     is_outgoing,
@@ -33,8 +33,7 @@ from custom_components.budbee.parcels import (
     unmasked,
     zone_name,
 )
-
-from .payloads import (
+from tests.payloads import (
     ACTIVE_CODE,
     DELIVERED_CODE,
     DELIVERY_CODE,

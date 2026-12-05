@@ -4,11 +4,44 @@
     "step": {
       "user": {
         "title": "Opsæt Budbee",
-        "description": "Budbee-sporing kræver hverken konto eller e-mailadresse – hub'en oprettes med det samme. Tilføj pakker bagefter via integrationens indstillinger eller tjenesten `budbee.track_parcel`."
+        "description": "**Konto** henter pakkerne i din Budbee-app automatisk. **Sporingskoder** kræver ingen konto: du tilføjer selv hver pakkes sporingskode.",
+        "menu_options": {
+          "account": "Konto (automatisk import)",
+          "tracking": "Sporingskoder"
+        }
+      },
+      "account": {
+        "title": "Log ind på din Budbee-konto",
+        "description": "Indtast det telefonnummer, du bruger i Budbee-appen, med landekode (for eksempel +45 12345678). Budbee sender dig en kode via sms.",
+        "data": {
+          "phone": "Telefonnummer"
+        },
+        "data_description": {
+          "phone": "Medtag landekoden: start med + eller 00."
+        }
+      },
+      "code": {
+        "title": "Indtast sms-koden",
+        "description": "Budbee har sendt en kode til nummeret, der slutter på {phone_end}.",
+        "data": {
+          "code": "Kode"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log ind på Budbee igen",
+        "description": "Budbee accepterer ikke længere det gemte login for nummeret, der slutter på {phone_end}. Send en ny sms-kode for at genoprette forbindelsen."
       }
     },
     "abort": {
-      "already_configured": "Budbee er allerede konfigureret."
+      "already_configured": "Denne Budbee-konto eller sporings-hub er allerede konfigureret.",
+      "reauth_successful": "Budbee blev godkendt igen.",
+      "wrong_account": "Koden hører til en anden Budbee-konto. Log ind med den konto, denne post blev oprettet med."
+    },
+    "error": {
+      "phone_country_code": "Indtast nummeret med landekode, startende med + eller 00.",
+      "invalid_phone": "Budbee accepterer ikke dette telefonnummer.",
+      "cannot_connect": "Kunne ikke få forbindelse til Budbee. Prøv igen.",
+      "invalid_code": "Koden blev ikke accepteret. Tjek den, eller gå tilbage og bed om en ny."
     }
   },
   "options": {
@@ -107,6 +140,10 @@
         "contents": {
           "name": "Indhold",
           "description": "Hvad der er i pakken, med dine egne ord. En tom tekst rydder det."
+        },
+        "config_entry_id": {
+          "name": "Budbee-post",
+          "description": "Sporings-hub'en eller kontoen, dette skal gemmes for. Nødvendigt, når ingen post kender koden endnu."
         }
       }
     }
@@ -166,6 +203,14 @@
       "parcel": {
         "name": "Pakke {barcode}"
       }
+    }
+  },
+  "exceptions": {
+    "tracking_hub_required": {
+      "message": "Tilføj først Budbee-sporings-hub'en. Pakker fra en konto kommer fra Budbee-appen og kan ikke tilføjes eller fjernes her."
+    },
+    "update_contents_entry_required": {
+      "message": "Ingen Budbee-post kender denne kode. Vælg den post, den skal gemmes for."
     }
   }
 }

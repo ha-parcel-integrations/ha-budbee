@@ -4,8 +4,13 @@ from datetime import datetime
 
 import pytest
 
-from custom_components.budbee.const import ParcelStatus
-from custom_components.budbee.parcels import normalize_parcel, parse_iso
+from custom_components.budbee.const import (
+    CAPABILITIES,
+    CAPABILITIES_BY_VARIANT,
+    KNOWN_CAPABILITIES,
+    ParcelStatus,
+)
+from custom_components.budbee.tracking.parcels import normalize_parcel, parse_iso
 
 from .payloads import (
     box_sample,
@@ -149,3 +154,12 @@ def test_a_date_covers_the_whole_day():
     assert (start.hour, start.minute, start.second) == (0, 0, 0)
     assert (end.hour, end.minute, end.second, end.microsecond) == (23, 59, 59, 0)
     assert start.date() == end.date()
+
+
+def test_capabilities_per_source_are_known_contract_fields():
+    assert set(CAPABILITIES_BY_VARIANT) == {"Tracking", "Account"}
+    for capabilities in CAPABILITIES_BY_VARIANT.values():
+        assert capabilities <= KNOWN_CAPABILITIES
+    # The account source reads every parcel through the tracking route.
+    assert CAPABILITIES_BY_VARIANT["Account"] == CAPABILITIES_BY_VARIANT["Tracking"]
+    assert CAPABILITIES_BY_VARIANT["Tracking"] == CAPABILITIES

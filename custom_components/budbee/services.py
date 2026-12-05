@@ -1,22 +1,30 @@
 """Services for the Budbee parcel tracker integration.
 
 `budbee.track_parcel` / `budbee.untrack_parcel` let you add or remove a
-tracked parcel without opening the integration options — so a Lovelace button
-can start tracking a parcel straight from a dashboard. `budbee.update_contents`
-sets or clears the text describing what is in a parcel, tracked or not.
+parcel on the tracking hub without opening the integration options — so a
+Lovelace button can start tracking a parcel straight from a dashboard.
+`budbee.update_contents` sets or clears the text describing what is in a
+parcel, on the tracking hub or an account.
 """
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
 from .config_flow import normalize_tracking_code, valid_tracking_code
-from .const import CONF_CONTENTS, CONF_PARCELS, CONF_TRACKING_CODE, DOMAIN
-from .contents import ContentsStore
+from .const import (
+    CONF_CONTENTS,
+    CONF_PARCELS,
+    CONF_SOURCE,
+    CONF_TRACKING_CODE,
+    DOMAIN,
+    SOURCE_TRACKING,
+)
+from .contents import ContentsStore, normalize_code
 
 SERVICE_TRACK_PARCEL = "track_parcel"
 SERVICE_UNTRACK_PARCEL = "untrack_parcel"
@@ -29,15 +37,24 @@ _TRACK_SCHEMA = vol.Schema(
     }
 )
 _UNTRACK_SCHEMA = vol.Schema({vol.Required(CONF_TRACKING_CODE): cv.string})
-_UPDATE_CONTENTS_SCHEMA = _TRACK_SCHEMA
+CONF_CONFIG_ENTRY_ID = "config_entry_id"
+_UPDATE_CONTENTS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_TRACKING_CODE): cv.string,
+        vol.Optional(CONF_CONTENTS): cv.string,
+        vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string,
+    }
+)
 
 
-def _resolve_entry(hass: HomeAssistant):
-    """Return the single Budbee hub, or raise when it is not set up."""
-    entries = hass.config_entries.async_entries(DOMAIN)
-    if not entries:
-        raise ServiceValidationError("Budbee is not set up")
-    return entries[0]
+def _resolve_entry(hass: HomeAssistant) -> ConfigEntry:
+    """Return the tracking hub, or raise when there is none."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.data.get(CONF_SOURCE, SOURCE_TRACKING) == SOURCE_TRACKING:
+            return entry
+    raise ServiceValidationError(
+        translation_domain=DOMAIN, translation_key="tracking_hub_required"
+    )
 
 
 def _loaded_coordinator(entry):
@@ -111,11 +128,41 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(
                 f"'{tracking_code}' is not a valid Budbee tracking code"
             )
-        coordinator = _loaded_coordinator(_resolve_entry(hass))
-        if coordinator.contents_store.async_set(
-            tracking_code, call.data.get(CONF_CONTENTS)
-        ):
-            coordinator.async_reapply_contents()
+        loaded = [
+            entry
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.state is ConfigEntryState.LOADED
+        ]
+        if not loaded:
+            raise ServiceValidationError("Budbee is not loaded")
+        if entry_id := call.data.get(CONF_CONFIG_ENTRY_ID):
+            targets = [entry for entry in loaded if entry.entry_id == entry_id]
+            if not targets:
+                raise ServiceValidationError(
+                    f"'{entry_id}' is not a loaded Budbee entry"
+                )
+        elif len(loaded) == 1:
+            targets = loaded
+        else:
+            # A code can sit in two entries, so every entry that lists it gets
+            # the value; guessing an entry would write to the wrong one.
+            code = normalize_code(tracking_code)
+            targets = [
+                entry
+                for entry in loaded
+                if code in entry.runtime_data.coordinator.known_codes
+            ]
+            if not targets:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="update_contents_entry_required",
+                )
+        for entry in targets:
+            coordinator = entry.runtime_data.coordinator
+            if coordinator.contents_store.async_set(
+                tracking_code, call.data.get(CONF_CONTENTS)
+            ):
+                coordinator.async_reapply_contents()
 
     hass.services.async_register(
         DOMAIN, SERVICE_TRACK_PARCEL, _track, schema=_TRACK_SCHEMA
@@ -132,7 +179,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
 
 def async_unload_services(hass: HomeAssistant) -> None:
-    """Remove the Budbee services (single-entry integration, so on unload)."""
+    """Remove the Budbee services once the last loaded entry unloads."""
     for service in (
         SERVICE_TRACK_PARCEL,
         SERVICE_UNTRACK_PARCEL,

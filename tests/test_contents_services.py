@@ -12,9 +12,18 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.budbee.const import CONF_PARCELS, CONF_TRACKING_CODE, DOMAIN
-from custom_components.budbee.coordinator import BudbeeCoordinator
-from custom_components.budbee.parcels import normalize_parcel as real_normalize
+from custom_components.budbee.account.client import BudbeeAccountClient
+from custom_components.budbee.const import (
+    CONF_JWT,
+    CONF_PARCELS,
+    CONF_PHONE,
+    CONF_SOURCE,
+    CONF_TRACKING_CODE,
+    DOMAIN,
+    SOURCE_ACCOUNT,
+)
+from custom_components.budbee.tracking.coordinator import BudbeeCoordinator
+from custom_components.budbee.tracking.parcels import normalize_parcel as real_normalize
 
 from .payloads import (
     ACTIVE_CODE,
@@ -24,7 +33,7 @@ from .payloads import (
     outgoing_sample,
 )
 
-CLIENT = "custom_components.budbee.api.BudbeeApiClient"
+CLIENT = "custom_components.budbee.tracking.api.BudbeeApiClient"
 REFRESH = f"{BudbeeCoordinator.__module__}.BudbeeCoordinator"
 UNTRACKED = "BUDBEE555555"
 STORE_KEY = f"{DOMAIN}.contents.%s"
@@ -239,7 +248,9 @@ async def test_reapply_keeps_contents_of_a_parcel_without_a_barcode(hass):
     def no_barcode(raw, **kwargs):
         return {**real_normalize(raw, **kwargs), "barcode": None}
 
-    with patch("custom_components.budbee.coordinator.normalize_parcel", no_barcode):
+    with patch(
+        "custom_components.budbee.tracking.coordinator.normalize_parcel", no_barcode
+    ):
         with patch(
             f"{CLIENT}.async_get_parcel", new=AsyncMock(return_value=box_sample())
         ):
@@ -263,7 +274,7 @@ async def test_reapply_keeps_contents_when_the_barcode_differs_from_the_code(has
     entry = await _setup(hass, [ACTIVE_CODE])
     coordinator = entry.runtime_data.coordinator
     with patch(
-        "custom_components.budbee.coordinator.normalize_parcel",
+        "custom_components.budbee.tracking.coordinator.normalize_parcel",
         lambda raw, **kwargs: {**real_normalize(raw, **kwargs), "barcode": "OTHER-1"},
     ):
         with patch(
@@ -444,3 +455,86 @@ async def test_reapply_reaches_outgoing_and_delivered_outgoing_parcels(hass):
         )
     assert coordinator.outgoing[0]["contents"] == f"Gift for {ACTIVE_CODE}"
     assert coordinator.delivered_outgoing[0]["contents"] == f"Gift for {UNTRACKED}"
+
+
+async def _setup_account(hass, tokens: list[str]) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Budbee (…1234)",
+        unique_id="consumer-1",
+        data={CONF_SOURCE: SOURCE_ACCOUNT, CONF_PHONE: "+31600001234", CONF_JWT: "t"},
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch.object(BudbeeAccountClient, "async_check", AsyncMock()),
+        patch.object(
+            BudbeeAccountClient,
+            "async_orders",
+            AsyncMock(return_value=([{"orderToken": t} for t in tokens], [])),
+        ),
+        patch(
+            f"{CLIENT}.async_get_parcel",
+            new=AsyncMock(side_effect=lambda code: box_sample(code)),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    return entry
+
+
+async def test_update_contents_works_on_an_account_parcel(hass):
+    account = await _setup_account(hass, [ACTIVE_CODE])
+    await _call(
+        hass, "update_contents", {CONF_TRACKING_CODE: ACTIVE_CODE, "contents": "Shoes"}
+    )
+    assert _contents(account, ACTIVE_CODE) == "Shoes"
+
+
+async def test_update_contents_finds_the_entry_that_lists_the_code(hass):
+    hub = await _setup(hass, [DELIVERED_CODE])
+    account = await _setup_account(hass, [ACTIVE_CODE])
+
+    await _call(
+        hass, "update_contents", {CONF_TRACKING_CODE: ACTIVE_CODE, "contents": "Shoes"}
+    )
+
+    assert _contents(account, ACTIVE_CODE) == "Shoes"
+    assert hub.runtime_data.coordinator.contents_store.get(ACTIVE_CODE) is None
+
+
+async def test_update_contents_asks_for_an_entry_when_none_lists_the_code(hass):
+    hub = await _setup(hass, [DELIVERED_CODE])
+    await _setup_account(hass, [ACTIVE_CODE])
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(
+            hass, "update_contents", {CONF_TRACKING_CODE: UNTRACKED, "contents": "x"}
+        )
+    assert err.value.translation_key == "update_contents_entry_required"
+
+    await _call(
+        hass,
+        "update_contents",
+        {
+            CONF_TRACKING_CODE: UNTRACKED,
+            "contents": "x",
+            "config_entry_id": hub.entry_id,
+        },
+    )
+    assert hub.runtime_data.coordinator.contents_store.get(UNTRACKED) == "x"
+
+    with pytest.raises(ServiceValidationError):
+        await _call(
+            hass,
+            "update_contents",
+            {CONF_TRACKING_CODE: UNTRACKED, "contents": "x", "config_entry_id": "nope"},
+        )
+
+
+@pytest.mark.parametrize("service", ["track_parcel", "untrack_parcel"])
+async def test_tracking_services_need_the_tracking_hub(hass, service):
+    await _setup_account(hass, [ACTIVE_CODE])
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, service, {CONF_TRACKING_CODE: UNTRACKED})
+    assert err.value.translation_key == "tracking_hub_required"
