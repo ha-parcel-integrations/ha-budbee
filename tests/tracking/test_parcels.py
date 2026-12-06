@@ -28,6 +28,7 @@ from custom_components.budbee.tracking.parcels import (
     normalize_parcel,
     order_type,
     parse_iso,
+    scrub,
     sort_parcels_by_ts,
     to_iso_timestamp,
     unmasked,
@@ -395,7 +396,7 @@ def test_normalize_pending_placeholder():
 
 def test_normalize_keeps_raw_payload():
     raw = box_sample()
-    assert normalize_parcel(raw)["raw"] is raw
+    assert normalize_parcel(raw)["raw"] == scrub(raw)
 
 
 def test_normalize_outgoing_shipment():
@@ -599,3 +600,23 @@ def test_live_locker_fields_are_known(caplog):
     """Fields a real locker order turned out to carry must not warn."""
     normalize_parcel(box_sample())
     assert "lockerBrands" not in caplog.text
+
+
+def test_access_codes_never_reach_raw():
+    raw = delivery_sample("BUDBEE100001")
+    raw["identification"] = {"code": "PIN-A"}
+    raw["deliveryPinCode"] = "PIN-B"
+    raw["consignment"] = {**raw.get("consignment", {}), "doorCode": "PIN-C"}
+    raw["lockerAttributes"] = {
+        "entryAccessCode": "PIN-D",
+        "identificationAtLocker": "x",
+    }
+    raw["consumerAddress"] = {"street": "*****", "coordinate": {"latitude": 1}}
+
+    parcel = normalize_parcel(raw)
+
+    flat = repr(parcel["raw"])
+    for secret in ("PIN-", "entryAccessCode", "identificationAtLocker"):
+        assert secret not in flat
+    assert parcel["raw"]["consumerAddress"]["coordinate"] == {"latitude": 1}
+    assert raw["deliveryPinCode"] == "PIN-B"

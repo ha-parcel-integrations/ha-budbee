@@ -37,6 +37,7 @@ TO_REDACT = {
     "token",
     "trackingId",
     "authCode",
+    "externalLinks",
     # physical access codes
     "identification",
     "identificationAtLocker",

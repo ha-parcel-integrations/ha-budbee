@@ -12,15 +12,17 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ..const import NEW_ISSUE_URL, OUTGOING_CONSIGNMENT_TYPES
+from ..const import NEW_ISSUE_URL
 
 _LOGGER = logging.getLogger(__name__)
 
-# The order token is the code the keyless tracking route takes.
-TOKEN_KEYS = ("orderToken", "token", "trackingId")
+# The app keys its inbox rows on ``token``; ``orderToken`` is kept as a
+# fallback until a real inbox item confirms the field.
+TOKEN_KEYS = ("token", "orderToken")
 
+# An inbox item's ``type`` is the delivery mode (DELIVERY/BOX), not a
+# direction, so only these keys could hint at an order the user is sending.
 _DIRECTION_KEYS = frozenset({"sender", "direction", "role"})
-_SEND_WORDS = ("SEND", "SENT", "RETURN", "OUTGOING", "OUTBOUND")
 
 _warned: set[str] = set()
 
@@ -79,12 +81,6 @@ def report_direction(item: Any, record_is_outgoing: bool) -> None:
     if not isinstance(item, dict):
         return
     signals = sorted(key for key in item if key in _DIRECTION_KEYS)
-    kind = item.get("type")
-    if isinstance(kind, str) and (
-        kind.upper() in OUTGOING_CONSIGNMENT_TYPES
-        or any(word in kind.upper() for word in _SEND_WORDS)
-    ):
-        signals.append(f"type={kind}")
     if record_is_outgoing:
         signals.append("tracking route reads it as outgoing")
     if signals:
@@ -96,6 +92,14 @@ def report_direction(item: Any, record_is_outgoing: bool) -> None:
             "\n  signals=%s",
             signals,
         )
+
+
+def is_cancelled(item: Any) -> bool:
+    """Return whether an inbox item marks its order as cancelled."""
+    if not isinstance(item, dict):
+        return False
+    consignment = item.get("consignment")
+    return isinstance(consignment, dict) and consignment.get("cancelled") is True
 
 
 def report_inactive_not_delivered(raw_status: str | None) -> None:

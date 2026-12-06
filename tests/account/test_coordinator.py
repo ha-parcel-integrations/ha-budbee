@@ -61,8 +61,8 @@ def _coordinator(hass, active, inactive, parcels):
 async def test_active_and_inactive_orders_are_published(hass):
     coordinator, _, _ = _coordinator(
         hass,
-        [{"orderToken": ACTIVE}],
-        [{"orderToken": FINISHED}],
+        [{"token": ACTIVE}],
+        [{"token": FINISHED}],
         {ACTIVE: delivery_sample(ACTIVE), FINISHED: collected_sample(FINISHED)},
     )
 
@@ -70,7 +70,7 @@ async def test_active_and_inactive_orders_are_published(hass):
 
     assert [p["barcode"] for p in active] == [ACTIVE]
     assert [p["barcode"] for p in coordinator.delivered] == [FINISHED]
-    assert active[0]["raw"]["account_order"] == {"orderToken": ACTIVE}
+    assert active[0]["raw"]["account_order"] == {"token": ACTIVE}
     assert active[0]["raw"]["meta"]["type"] == "DELIVERY"
     assert coordinator.outgoing == []
     assert coordinator.known_codes == {ACTIVE, FINISHED}
@@ -79,7 +79,7 @@ async def test_active_and_inactive_orders_are_published(hass):
 async def test_account_parcel_matches_the_tracking_source(hass):
     """The same order normalises identically in both sources, bar the inbox item."""
     coordinator, _, _ = _coordinator(
-        hass, [{"orderToken": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
+        hass, [{"token": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
     )
     parcel = (await coordinator._async_update_data())[0]
     expected = normalize_parcel(delivery_sample(ACTIVE))
@@ -91,8 +91,8 @@ async def test_account_parcel_matches_the_tracking_source(hass):
 async def test_inactive_order_is_read_once_and_then_cached(hass):
     coordinator, _, client = _coordinator(
         hass,
-        [{"orderToken": ACTIVE}],
-        [{"orderToken": FINISHED}],
+        [{"token": ACTIVE}],
+        [{"token": FINISHED}],
         {ACTIVE: delivery_sample(ACTIVE), FINISHED: collected_sample(FINISHED)},
     )
 
@@ -109,8 +109,8 @@ async def test_inactive_order_is_read_once_and_then_cached(hass):
 async def test_orders_that_leave_the_inbox_are_forgotten(hass):
     coordinator, account, client = _coordinator(
         hass,
-        [{"orderToken": ACTIVE}],
-        [{"orderToken": FINISHED}],
+        [{"token": ACTIVE}],
+        [{"token": FINISHED}],
         {ACTIVE: delivery_sample(ACTIVE), FINISHED: collected_sample(FINISHED)},
     )
     await coordinator._async_update_data()
@@ -127,7 +127,7 @@ async def test_item_without_a_token_is_skipped_with_a_warning(hass, caplog):
     caplog.set_level(logging.WARNING)
     coordinator, _, client = _coordinator(
         hass,
-        [{"id": 7}, {"orderToken": ACTIVE}, {"orderToken": ACTIVE}],
+        [{"id": 7}, {"token": ACTIVE}, {"token": ACTIVE}],
         [],
         {ACTIVE: delivery_sample(ACTIVE)},
     )
@@ -140,7 +140,7 @@ async def test_item_without_a_token_is_skipped_with_a_warning(hass, caplog):
 
 
 async def test_unresolvable_token_becomes_a_pending_placeholder(hass):
-    coordinator, _, _ = _coordinator(hass, [{"orderToken": ACTIVE}], [], {})
+    coordinator, _, _ = _coordinator(hass, [{"token": ACTIVE}], [], {})
 
     active = await coordinator._async_update_data()
 
@@ -149,7 +149,7 @@ async def test_unresolvable_token_becomes_a_pending_placeholder(hass):
     assert active[0]["status"] is ParcelStatus.UNKNOWN
     assert active[0]["raw"] == {
         "token": ACTIVE,
-        "account_order": {"orderToken": ACTIVE},
+        "account_order": {"token": ACTIVE},
     }
 
 
@@ -158,7 +158,7 @@ async def test_finished_order_that_is_not_delivered_is_not_published(hass, caplo
     coordinator, _, client = _coordinator(
         hass,
         [],
-        [{"orderToken": FINISHED}, {"orderToken": "BUDBEE100003"}],
+        [{"token": FINISHED}, {"token": "BUDBEE100003"}],
         {FINISHED: delivery_sample(FINISHED, state="Miss")},
     )
 
@@ -173,7 +173,7 @@ async def test_finished_order_that_is_not_delivered_is_not_published(hass, caplo
 async def test_first_sighting_warning_fires_once(hass, caplog):
     caplog.set_level(logging.WARNING)
     coordinator, _, _ = _coordinator(
-        hass, [{"orderToken": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
+        hass, [{"token": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
     )
 
     await coordinator._async_update_data()
@@ -181,7 +181,7 @@ async def test_first_sighting_warning_fires_once(hass, caplog):
 
     warnings = [r for r in caplog.records if "first parcel seen" in r.message]
     assert len(warnings) == 1
-    assert "orderToken: str" in warnings[0].message
+    assert "token: str" in warnings[0].message
 
 
 async def test_an_empty_inbox_reports_no_shape(hass, caplog):
@@ -194,7 +194,7 @@ async def test_an_empty_inbox_reports_no_shape(hass, caplog):
 async def test_outgoing_looking_order_stays_incoming_with_a_warning(hass, caplog):
     caplog.set_level(logging.WARNING)
     coordinator, _, _ = _coordinator(
-        hass, [{"orderToken": ACTIVE}], [], {ACTIVE: outgoing_sample(ACTIVE)}
+        hass, [{"token": ACTIVE}], [], {ACTIVE: outgoing_sample(ACTIVE)}
     )
 
     active = await coordinator._async_update_data()
@@ -207,7 +207,7 @@ async def test_outgoing_looking_order_stays_incoming_with_a_warning(hass, caplog
 async def test_rejected_token_starts_reauth_and_keeps_the_inbox(hass):
     """An empty inbox behind a bad token must never be published."""
     coordinator, account, _ = _coordinator(
-        hass, [{"orderToken": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
+        hass, [{"token": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
     )
     await coordinator.async_refresh()
     assert len(coordinator.data) == 1
@@ -230,7 +230,7 @@ async def test_unreachable_account_is_update_failed(hass, error):
 
 async def test_failed_reads_keep_the_last_record(hass):
     coordinator, _, client = _coordinator(
-        hass, [{"orderToken": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
+        hass, [{"token": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
     )
     await coordinator._async_update_data()
     last_success = coordinator.last_success_time
@@ -243,14 +243,14 @@ async def test_failed_reads_keep_the_last_record(hass):
 
 
 async def test_every_read_failing_without_a_cache_is_update_failed(hass):
-    coordinator, _, client = _coordinator(hass, [{"orderToken": ACTIVE}], [], {})
+    coordinator, _, client = _coordinator(hass, [{"token": ACTIVE}], [], {})
     client.async_get_parcel.side_effect = aiohttp.ClientError()
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
 
 
 async def test_an_unexpected_read_error_propagates(hass):
-    coordinator, _, client = _coordinator(hass, [{"orderToken": ACTIVE}], [], {})
+    coordinator, _, client = _coordinator(hass, [{"token": ACTIVE}], [], {})
     client.async_get_parcel.side_effect = KeyError("bug")
     with pytest.raises(KeyError):
         await coordinator._async_update_data()
@@ -258,7 +258,7 @@ async def test_an_unexpected_read_error_propagates(hass):
 
 async def test_an_account_keeps_polling_with_nothing_in_flight(hass):
     coordinator, _, _ = _coordinator(
-        hass, [], [{"orderToken": FINISHED}], {FINISHED: collected_sample(FINISHED)}
+        hass, [], [{"token": FINISHED}], {FINISHED: collected_sample(FINISHED)}
     )
     noon = datetime(2026, 5, 1, 12, 0).astimezone()
     with patch(
@@ -268,3 +268,33 @@ async def test_an_account_keeps_polling_with_nothing_in_flight(hass):
 
     assert coordinator.current_tier_minutes == MID_INTERVAL_MINUTES
     assert coordinator.update_interval is not None
+
+
+async def test_a_cancelled_finished_order_is_left_out_quietly(hass, caplog):
+    caplog.set_level(logging.WARNING)
+    coordinator, _, client = _coordinator(
+        hass,
+        [],
+        [{"token": FINISHED, "consignment": {"cancelled": True}}],
+        {FINISHED: delivery_sample(FINISHED)},
+    )
+
+    await coordinator._async_update_data()
+
+    assert coordinator.delivered == []
+    assert coordinator.known_codes == set()
+    client.async_get_parcel.assert_not_awaited()
+    assert "finished Budbee order" not in caplog.text
+
+
+async def test_the_inbox_item_is_published_without_access_codes(hass):
+    coordinator, _, _ = _coordinator(
+        hass,
+        [{"token": ACTIVE, "consignment": {"doorCode": "42"}}],
+        [],
+        {ACTIVE: delivery_sample(ACTIVE)},
+    )
+
+    active = await coordinator._async_update_data()
+
+    assert active[0]["raw"]["account_order"] == {"token": ACTIVE, "consignment": {}}

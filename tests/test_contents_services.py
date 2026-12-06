@@ -460,7 +460,7 @@ async def test_reapply_reaches_outgoing_and_delivered_outgoing_parcels(hass):
 async def _setup_account(hass, tokens: list[str]) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="Budbee (…1234)",
+        title="Budbee account",
         unique_id="consumer-1",
         data={CONF_SOURCE: SOURCE_ACCOUNT, CONF_PHONE: "+31600001234", CONF_JWT: "t"},
         minor_version=2,

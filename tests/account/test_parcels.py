@@ -5,6 +5,7 @@ import logging
 import pytest
 
 from custom_components.budbee.account.parcels import (
+    is_cancelled,
     order_token,
     report_direction,
     report_inactive_not_delivered,
@@ -15,17 +16,19 @@ from custom_components.budbee.account.parcels import (
 @pytest.mark.parametrize(
     ("item", "token"),
     [
-        ({"orderToken": "A", "token": "B"}, "A"),
-        ({"orderToken": "", "token": " B "}, "B"),
-        ({"trackingId": 12345}, "12345"),
-        ({"orderToken": None, "token": None, "trackingId": "C"}, "C"),
+        ({"token": "A", "orderToken": "B"}, "A"),
+        ({"token": "", "orderToken": " B "}, "B"),
+        ({"token": 12345}, "12345"),
+        ({"token": None, "orderToken": "C"}, "C"),
     ],
 )
 def test_order_token_tries_the_candidate_keys_in_order(item, token):
     assert order_token(item) == token
 
 
-@pytest.mark.parametrize("item", [{"id": 1, "address": "x"}, {"token": True}, "A"])
+@pytest.mark.parametrize(
+    "item", [{"id": 1, "address": "x"}, {"token": True}, {"trackingId": "C"}, "A"]
+)
 def test_an_item_without_a_token_warns_with_its_keys_only(caplog, item):
     caplog.set_level(logging.WARNING)
     assert order_token(item) is None
@@ -52,8 +55,7 @@ def test_first_item_reports_keys_and_types_once(caplog):
     ("item", "outgoing", "signal"),
     [
         ({"sender": "x"}, False, "sender"),
-        ({"type": "RETURN"}, False, "type=RETURN"),
-        ({"type": "Sent"}, False, "type=Sent"),
+        ({"direction": "OUT"}, False, "direction"),
         ({"type": "DELIVERY"}, True, "tracking route reads it as outgoing"),
     ],
 )
@@ -66,7 +68,9 @@ def test_direction_signals_warn_once(caplog, item, outgoing, signal):
     assert signal in warnings[0].message
 
 
-@pytest.mark.parametrize("item", [{"type": "DELIVERY"}, {"type": 3}, "A"])
+@pytest.mark.parametrize(
+    "item", [{"type": "DELIVERY"}, {"type": "BOX"}, {"type": "RETURN"}, "A"]
+)
 def test_no_direction_signal_stays_quiet(caplog, item):
     caplog.set_level(logging.WARNING)
     report_direction(item, False)
@@ -79,3 +83,17 @@ def test_inactive_not_delivered_warns_once_per_status(caplog):
         report_inactive_not_delivered(status)
     warnings = [r for r in caplog.records if "finished Budbee order" in r.message]
     assert len(warnings) == 2
+
+
+@pytest.mark.parametrize(
+    ("item", "cancelled"),
+    [
+        ({"consignment": {"cancelled": True}}, True),
+        ({"consignment": {"cancelled": False}}, False),
+        ({"consignment": None}, False),
+        ({"type": "BOX"}, False),
+        ("A", False),
+    ],
+)
+def test_is_cancelled_reads_the_consignment_flag(item, cancelled):
+    assert is_cancelled(item) is cancelled

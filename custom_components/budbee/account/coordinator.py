@@ -21,9 +21,10 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from ..const import MID_INTERVAL_MINUTES
 from ..tracking.api import BudbeeApiClient, BudbeeApiError
 from ..tracking.coordinator import BudbeeCoordinator
-from ..tracking.parcels import is_outgoing
+from ..tracking.parcels import is_outgoing, scrub
 from .client import BudbeeAccountClient, BudbeeAuthError
 from .parcels import (
+    is_cancelled,
     order_token,
     report_direction,
     report_inactive_not_delivered,
@@ -93,12 +94,17 @@ class BudbeeAccountCoordinator(BudbeeCoordinator):
         inactive_tokens: list[str] = []
         for source, tokens in ((active, active_tokens), (inactive, inactive_tokens)):
             for item in source:
+                # A cancelled order never reaches the user; leaving it out here
+                # keeps every cancellation in the archive from logging a warning.
+                if source is inactive and is_cancelled(item):
+                    continue
                 token = order_token(item)
                 if token is None or token in items:
                     continue
                 items[token] = item
                 tokens.append(token)
 
+        self._failing_codes &= set(items)
         for token in list(self._raw_cache):
             if token not in items:
                 del self._raw_cache[token]
@@ -124,10 +130,11 @@ class BudbeeAccountCoordinator(BudbeeCoordinator):
                 if not isinstance(result, (BudbeeApiError, aiohttp.ClientError)):
                     raise result
                 errors += 1
-                _LOGGER.warning("Budbee fetch failed for an inbox order: %s", result)
+                self._note_failure(token, "an inbox order", result)
                 if (cached := self._raw_cache.get(token)) is not None:
                     raws_by_code[token] = cached
                 continue
+            self._note_recovery(token, "an inbox order")
             if result is None:
                 # The tracking route does not know this order (yet): a pending
                 # placeholder, as the tracking source shows it.
@@ -155,7 +162,7 @@ class BudbeeAccountCoordinator(BudbeeCoordinator):
                 # sit among the incoming parcels for good.
                 report_inactive_not_delivered(parcel["raw_status"])
                 continue
-            parcel["raw"] = {**raw, "account_order": item}
+            parcel["raw"] = {**parcel["raw"], "account_order": scrub(item)}
             published.append((token, parcel["raw"], parcel))
 
         return self._publish(published, succeeded=not to_read or errors < len(to_read))

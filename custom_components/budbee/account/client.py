@@ -116,7 +116,14 @@ class BudbeeAccountClient:
 
     async def async_check(self) -> None:
         """Raise :class:`BudbeeAuthError` when Budbee rejects the token."""
-        body = await self._async_get(ME_URL)
+        # Only this route speaks for the token: on the inbox routes a 401 can
+        # also mean the app headers were refused.
+        try:
+            body = await self._async_get(ME_URL)
+        except BudbeeHttpError as err:
+            if err.status in (401, 403):
+                raise BudbeeAuthError from err
+            raise
         if body.get("status") == "FAILED":
             raise BudbeeAuthError
 
@@ -147,11 +154,20 @@ class BudbeeAccountClient:
     async def _async_get(self, url: str) -> dict[str, Any]:
         async with self._session.get(url, headers=self._headers()) as response:
             if response.status != 200:
-                raise BudbeeApiError(f"HTTP {response.status}")
+                raise BudbeeHttpError(response.status)
             body = await _json(response)
         if not isinstance(body, dict):
             raise BudbeeApiError("unexpected body (not a JSON object)")
         return body
+
+
+class BudbeeHttpError(BudbeeApiError):
+    """A non-200 answer from an account route."""
+
+    def __init__(self, status: int) -> None:
+        """Keep the HTTP status for callers that branch on it."""
+        super().__init__(f"HTTP {status}")
+        self.status = status
 
 
 def _token_subject(jwt: str) -> str | None:

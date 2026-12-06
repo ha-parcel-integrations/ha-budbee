@@ -167,6 +167,10 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
         # code the request was made with, not the barcode. Lives for the
         # integration's lifetime (resets on restart).
         self._delivered_codes: set[str] = set()
+        # Codes whose last fetch failed: the first failure warns, repeats log
+        # at DEBUG and a recovery once at INFO, so a parcel that stays
+        # unreachable for days does not flood the log.
+        self._failing_codes: set[str] = set()
         # barcode -> last seen ParcelStatus, per direction, and the last seen
         # (planned_from, planned_to). ``None`` on the first refresh so events
         # are suppressed for parcels that already existed when the integration
@@ -193,6 +197,20 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
         # and can differ from the parcel's own barcode (or be all there is when
         # the barcode is missing).
         self._parcel_codes: dict[int, str] = {}
+
+    def _note_failure(self, key: str, label: str, error: BaseException) -> None:
+        """Warn the first time ``key`` fails, then only at DEBUG."""
+        if key in self._failing_codes:
+            _LOGGER.debug("Budbee fetch still failing for %s: %s", label, error)
+            return
+        self._failing_codes.add(key)
+        _LOGGER.warning("Budbee fetch failed for %s: %s", label, error)
+
+    def _note_recovery(self, key: str, label: str) -> None:
+        """Log once at INFO when a failing ``key`` answers again."""
+        if key in self._failing_codes:
+            self._failing_codes.discard(key)
+            _LOGGER.info("Budbee fetch for %s recovered", label)
 
     def _apply_contents(self, parcel: dict, code: object) -> dict:
         """Put the user's own contents text over the carrier's, when there is one."""
@@ -281,6 +299,7 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
                 del self._raw_cache[code]
                 self._client.forget(code)
         self._delivered_codes &= tracked_codes
+        self._failing_codes &= tracked_codes
 
         # A delivered (or collected) parcel's payload can never change again,
         # so it is dropped from the fetch — not from ``codes``/the options
@@ -299,11 +318,13 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
                 if not isinstance(result, (BudbeeApiError, aiohttp.ClientError)):
                     raise result
                 errors += 1
-                _LOGGER.warning("Budbee fetch failed for %s: %s", code, result)
+                self._note_failure(code, code, result)
                 cached = self._raw_cache.get(code)
                 if cached is not None:
                     raws_by_code[code] = cached
                 continue
+
+            self._note_recovery(code, code)
 
             if result is None:
                 # Unknown code, or not handed to Budbee yet. Keep prior data if

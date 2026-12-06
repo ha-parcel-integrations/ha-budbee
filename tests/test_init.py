@@ -190,7 +190,7 @@ ACCOUNT_DATA = {CONF_SOURCE: SOURCE_ACCOUNT, CONF_PHONE: "+31600001234", CONF_JW
 def _account_entry(data: dict | None = None) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
-        title="Budbee (…1234)",
+        title="Budbee account",
         unique_id="consumer-1",
         data=ACCOUNT_DATA if data is None else data,
         minor_version=2,
@@ -263,9 +263,9 @@ async def test_account_entry_sets_up_and_names_its_device(hass):
         await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert hass.states.get("sensor.budbee_1234_incoming_parcels").state == "1"
+    assert hass.states.get("sensor.budbee_account_incoming_parcels").state == "1"
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert [device.name for device in devices] == ["Budbee (…1234)"]
+    assert [device.name for device in devices] == ["Budbee account"]
     # The tracking services are there, but refuse without a tracking hub.
     assert hass.services.has_service(DOMAIN, "track_parcel")
 

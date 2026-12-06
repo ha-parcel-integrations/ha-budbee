@@ -14,7 +14,7 @@ from custom_components.budbee.account.client import (
     BudbeeInvalidPhoneError,
 )
 from custom_components.budbee.config_flow import (
-    account_title,
+    ACCOUNT_TITLE,
     normalize_phone,
     normalize_tracking_code,
     phone_error,
@@ -72,8 +72,9 @@ def test_phone_error_asks_for_the_country_code():
     assert phone_error("+31abc") == "invalid_phone"
 
 
-def test_account_title_shows_only_the_last_four_digits():
-    assert account_title(PHONE) == "Budbee (…1234)"
+def test_account_title_carries_no_part_of_the_number():
+    assert ACCOUNT_TITLE == "Budbee account"
+    assert "1234" not in ACCOUNT_TITLE
 
 
 async def _start(hass):
@@ -135,7 +136,7 @@ async def test_account_flow_creates_the_entry(hass):
         )
     complete.assert_awaited_once_with(PHONE, "0123")
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Budbee (…1234)"
+    assert result["title"] == "Budbee account"
     assert result["data"] == {
         CONF_SOURCE: SOURCE_ACCOUNT,
         CONF_PHONE: PHONE,
@@ -230,7 +231,7 @@ async def test_duplicate_account_aborts(hass):
 def _account_entry() -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
-        title="Budbee (…1234)",
+        title="Budbee account",
         unique_id=CONSUMER_ID,
         data={CONF_SOURCE: SOURCE_ACCOUNT, CONF_PHONE: PHONE, CONF_JWT: "old-token"},
         minor_version=2,

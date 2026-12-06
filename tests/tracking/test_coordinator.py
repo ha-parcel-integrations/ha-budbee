@@ -5,6 +5,7 @@ The parcel mapping itself is covered by ``test_parcels.py``.
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.helpers import device_registry as dr
@@ -840,3 +841,33 @@ async def test_a_parcel_the_delivered_list_leaves_out_still_fires_delivered(hass
 
     assert sorted(e.data["barcode"] for e in delivered) == sorted([first, second])
     assert len(coordinator.delivered) == 1
+
+
+async def test_a_failing_parcel_warns_once_then_logs_its_recovery(hass, caplog):
+    entry = _entry_with(
+        [{CONF_TRACKING_CODE: DELIVERED_CODE}, {CONF_TRACKING_CODE: OTHER_CODE}]
+    )
+    entry.add_to_hass(hass)
+    client = AsyncMock()
+    failing = {"on": True}
+
+    async def _get(code):
+        if code == OTHER_CODE and failing["on"]:
+            raise BudbeeApiError("HTTP 500")
+        return _delivered(code)
+
+    client.async_get_parcel.side_effect = _get
+    coordinator = BudbeeCoordinator(hass, client, entry)
+    caplog.set_level(logging.DEBUG, logger="custom_components.budbee")
+
+    await coordinator._async_update_data()
+    await coordinator._async_update_data()
+    failing["on"] = False
+    await coordinator._async_update_data()
+
+    levels = [
+        r.levelno
+        for r in caplog.records
+        if "fetch" in r.message and OTHER_CODE in r.message
+    ]
+    assert levels == [logging.WARNING, logging.DEBUG, logging.INFO]

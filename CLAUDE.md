@@ -80,7 +80,10 @@ canonical mapping. Do not duplicate them here.
   also need the app's own headers (`APP_HEADERS` in `const.py`), or they answer
   `BAD_REQUEST`, which looks like an auth failure and is not one.
 - **The account reads every parcel through the tracking route.** The inbox
-  only yields order tokens (`orderToken`, then `token`, then `trackingId`);
+  only yields order tokens (`token`, the key the Budbee app reads, with
+  `orderToken` as a fallback). An item's `type` is the delivery mode
+  (`DELIVERY`/`BOX`), never a direction, and a finished order whose
+  `consignment.cancelled` is `true` is skipped before any read;
   status and payload come from the same client and `normalize_parcel` as the
   hub, so both sources publish the same parcel for the same order. The inbox
   item rides along as `raw["account_order"]`, attached after normalising so it
@@ -164,8 +167,15 @@ canonical mapping. Do not duplicate them here.
   between tests.
   **Retired in 0.10.0:** the "first collected locker parcel" WARNING (did
   `deliveredAt` mean drop or collection?) — confirmed live 2026-08-08 as the
-  collection timestamp, not the drop; see
-  `carrier-research/budbee/api/tracking.md`.
+  collection timestamp, not the drop.
+- **Access codes never reach `raw`.** `tracking/parcels.scrub()` drops
+  `identification`, `identificationAtLocker`, `deliveryPinCode`,
+  `entryAccessCode` and `doorCode` at any depth before `raw` is published, and
+  the account source scrubs the inbox item the same way. Everything else stays
+  in `raw`, the recipient's address and its coordinates included.
+- **A downgrade leaves an account entry inert, not broken.** A release from
+  before the account source loads it as an empty tracking hub and leaves its
+  stored token and phone number alone; upgrading again restores it.
 - **Redaction is stricter than elsewhere.** Besides the recipient, the payload
   carries locker coordinates and — on a door delivery — `identification.code`
   and `deliveryPinCode`. Those are physical access codes; a diagnostics file

@@ -85,9 +85,9 @@ def phone_error(phone: str) -> str | None:
     return None
 
 
-def account_title(phone: str) -> str:
-    """Return the entry title, which shows only the number's last four digits."""
-    return f"Budbee (…{phone[-4:]})"
+# The device and every entity id are named after the title, so it carries no
+# part of the phone number; a second account gets Home Assistant's own suffix.
+ACCOUNT_TITLE = "Budbee account"
 
 
 def normalize_tracking_code(value: str) -> str:
@@ -235,7 +235,7 @@ class BudbeeConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
-            title=account_title(self._phone),
+            title=ACCOUNT_TITLE,
             data=data,
             options={
                 CONF_DELIVERED_FILTER_TYPE: DEFAULT_DELIVERED_FILTER_TYPE,

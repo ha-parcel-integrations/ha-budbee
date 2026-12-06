@@ -678,8 +678,34 @@ def normalize_parcel(
         "weight": None,
         "dimensions": None,
         "history": None,
-        "raw": raw,
+        "raw": scrub(raw),
     }
+
+
+# Codes that open a door or a locker hatch. ``raw`` rides along on every bus
+# event and into the recorder, so these never reach it.
+ACCESS_CODE_KEYS = frozenset(
+    {
+        "identification",
+        "identificationAtLocker",
+        "deliveryPinCode",
+        "entryAccessCode",
+        "doorCode",
+    }
+)
+
+
+def scrub(value: Any) -> Any:
+    """Return ``value`` without any access code, at any depth."""
+    if isinstance(value, dict):
+        return {
+            key: scrub(item)
+            for key, item in value.items()
+            if key not in ACCESS_CODE_KEYS
+        }
+    if isinstance(value, list):
+        return [scrub(item) for item in value]
+    return value
 
 
 def _get(raw: dict, block: str, key: str) -> Any:

@@ -170,9 +170,9 @@ async def test_failed_profile_is_an_auth_error():
 
 
 async def test_orders_returns_both_lists():
-    session = _session((200, _ok([{"orderToken": "A"}])), (200, _ok([])))
+    session = _session((200, _ok([{"token": "A"}])), (200, _ok([])))
     assert await BudbeeAccountClient(session, "t").async_orders() == (
-        [{"orderToken": "A"}],
+        [{"token": "A"}],
         [],
     )
 
@@ -197,3 +197,19 @@ async def test_orders_in_an_unknown_shape_fail_rather_than_read_as_empty(caplog)
     with pytest.raises(BudbeeApiError):
         await client.async_orders()
     assert "payload type=dict" in caplog.text
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_rejected_token_on_the_profile_route_is_an_auth_failure(status):
+    client = BudbeeAccountClient(_session((status, {})), "test-token")
+
+    with pytest.raises(BudbeeAuthError):
+        await client.async_check()
+
+
+async def test_a_401_on_the_inbox_is_not_read_as_a_dead_login():
+    client = BudbeeAccountClient(_session((401, {})), "test-token")
+
+    with pytest.raises(BudbeeApiError) as err:
+        await client.async_orders()
+    assert not isinstance(err.value, BudbeeAuthError)

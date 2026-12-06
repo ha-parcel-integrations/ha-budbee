@@ -76,11 +76,11 @@ async def test_diagnostics_redacts_physical_access_codes(hass):
     result = await async_get_config_entry_diagnostics(hass, entry)
 
     payload = result["incoming"][0]["raw"]
-    redacted = "**REDACTED**"
-    assert payload["lockerAttributes"]["entryAccessCode"] == redacted
-    assert payload["identificationAtLocker"] == redacted
-    assert payload["deliveryPinCode"] == redacted
-    assert payload["identification"] == redacted
+    assert "entryAccessCode" not in payload["lockerAttributes"]
+    for key in ("identificationAtLocker", "deliveryPinCode", "identification"):
+        assert key not in payload
+    for secret in ("1234", "5678", "9012", "3456"):
+        assert secret not in repr(result)
 
 
 async def test_diagnostics_reports_the_update_interval_in_seconds(hass):

@@ -82,7 +82,7 @@ Or set it up by hand: add the integration via **Settings → Devices & Services 
 
 ### Account
 
-Enter the phone number of your Budbee app account with its country code (`+31 6 …` or `0031 6 …`; a number starting with `06` is refused, because Budbee needs the country). Budbee texts you a code; enter it on the next screen. The integration then shows every parcel in your Budbee inbox: current orders are polled, finished ones are read once. Only the token Budbee hands out and the phone number (for signing in again) are stored. The entry is named after the last four digits of the number, and each account you add gets its own entry.
+Enter the phone number of your Budbee app account with its country code (`+31 6 …` or `0031 6 …`; a number starting with `06` is refused, because Budbee needs the country). Budbee texts you a code; enter it on the next screen. The integration then shows every parcel in your Budbee inbox: current orders are polled, finished ones are read once. Only the token Budbee hands out and the phone number (for signing in again) are stored. The entry is named *Budbee account*, with no part of your phone number in it or in the entity ids; each account you add gets its own entry, which you can rename.
 
 Budbee's login does not expire on a schedule. If Budbee stops accepting it, Home Assistant asks you to sign in again with a new SMS code.
 
