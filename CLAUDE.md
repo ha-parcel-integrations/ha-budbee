@@ -18,7 +18,7 @@ you act in one of these areas:
 |---|---|
 | touch entities, sensors, config/options flow, coordinator, diagnostics, translations | *Home Assistant developer docs* (its table points on to the canonical HA page — don't rely on memory) |
 | add/rename a parcel field, a `ParcelStatus`, or a bus event; change the sort/first-refresh; touch unmapped-status logging | *Parcel contract* — exact key set, units, sort, events + suppression; `test_parcels.py::test_normalize_publishes_exactly_the_canonical_keys` guards the key set |
-| ship anything while below 1.0.0 (unconfirmed data) | *Pre-1.0 releases* — one-shot WARNINGs for every guessed shape/code |
+| ship anything that rests on unconfirmed data | *Unconfirmed data* — one-shot WARNINGs for every guessed shape/code |
 | consider "fixing" a lint/pattern the skill flags (poll interval, inline client, sync requests) | *Deliberate skill divergences* — likely intentional, don't re-flag |
 | commit, bump, tag, release, or write release notes; add a feature without a test | *Workflow / Commits / Versioning / Testing* |
 
@@ -141,7 +141,7 @@ canonical mapping. Do not duplicate them here.
 - **Outgoing is unverified.** The direction split reads `consignment.type ∈
   {RETURN, ON_DEMAND_PICKUP}` and the `CollectedShippingLabel` status; neither
   has been seen on a live shipment. The coordinator logs a one-shot WARNING the
-  first time it classifies anything as outgoing, per the pre-1.0 rule.
+  first time it classifies anything as outgoing, per the unconfirmed-data rule.
 - **Door deliveries are reconstructed.** No `DELIVERY` order has been read on
   the wire. `tracking/api.py` warns (keys only — that payload carries an address and a
   door code) when the envelope has no `conspectus`, and an unknown `meta.type`
@@ -152,7 +152,7 @@ canonical mapping. Do not duplicate them here.
 - **Read-only, deliberately.** Budbee's API also exposes `PUT`/`POST` routes
   that change a real delivery (door codes, delivery windows, locker switching,
   ratings) and a STOMP feed. None of it is wired up, and none of it should be.
-- **Pre-1.0 reporting is the point, not an afterthought.** One real parcel
+- **Unconfirmed-data reporting is the point, not an afterthought.** One real parcel
   built this integration — an NL locker order that had not moved. So every
   assumption beyond it logs a one-shot WARNING with a prefilled issue link:
   unmapped status (per order type), a payload field we do not know, an order

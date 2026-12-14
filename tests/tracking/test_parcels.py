@@ -474,7 +474,7 @@ def test_delivered_filter_keeps_unparseable_timestamp():
 
 
 # ---------------------------------------------------------------------------
-# pre-1.0 reporting — every unverified shape has to ask for evidence
+# unconfirmed-data reporting — every unverified shape has to ask for evidence
 # ---------------------------------------------------------------------------
 
 
