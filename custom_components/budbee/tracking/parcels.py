@@ -439,8 +439,7 @@ def _raw_status(raw: dict) -> str | None:
 def _locker_name(raw: dict) -> str | None:
     """Return a human label for the locker an order is bound for.
 
-    Budbee's lockers are pickup points in the canonical sense — exactly the
-    call ``ha-inpost`` makes for a Paczkomat. A locker order carries the
+    Budbee's lockers are pickup points in the canonical sense. A locker order carries the
     address twice (top level and under ``lockerAttributes``); a door delivery
     only ever under ``lockerAttributes``, and usually not at all.
     """
