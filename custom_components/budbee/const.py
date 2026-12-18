@@ -108,6 +108,8 @@ INACTIVE_ORDERS_URL = f"{API_BASE}/consumers/orders/inactive"
 APP_VERSION = "5.34.4"
 APP_BUILD_NUMBER = "500"
 APP_OS = "android"
+# Sent when Home Assistant's language cannot be turned into a locale, and
+# after Budbee refuses the one we built from it.
 APP_LOCALE = "nl-NL"
 APP_HEADERS = {
     "Budbee-client": "native",
@@ -115,7 +117,6 @@ APP_HEADERS = {
     "App-Native-Version": APP_VERSION,
     "App-Native-Buildnumber": APP_BUILD_NUMBER,
     "App-OS": APP_OS,
-    "App-Locale": APP_LOCALE,
 }
 
 # ``meta.type`` — which read route serves the order, and which status map

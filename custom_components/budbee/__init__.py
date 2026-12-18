@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .account.client import BudbeeAccountClient
+from .account.client import BudbeeAccountClient, app_locale
 from .account.coordinator import BudbeeAccountCoordinator
 from .const import (
     CONF_JWT,
@@ -79,7 +79,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: BudbeeConfigEntry) -> bo
         if not jwt:
             raise ConfigEntryAuthFailed("No Budbee login stored")
         coordinator = BudbeeAccountCoordinator(
-            hass, BudbeeAccountClient(session, jwt), client, entry
+            hass,
+            BudbeeAccountClient(
+                session, jwt, app_locale(hass.config.language, hass.config.country)
+            ),
+            client,
+            entry,
         )
     else:
         coordinator = BudbeeCoordinator(hass, client, entry)

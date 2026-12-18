@@ -19,6 +19,7 @@ import aiohttp
 from ..const import (
     ACTIVE_ORDERS_URL,
     APP_HEADERS,
+    APP_LOCALE,
     COMPLETE_LOGIN_URL,
     INACTIVE_ORDERS_URL,
     ME_URL,
@@ -52,16 +53,40 @@ class BudbeeInvalidCodeError(Exception):
     """Raised when Budbee does not accept the SMS code."""
 
 
+def app_locale(language: str | None, country: str | None) -> str:
+    """Return the app locale for Home Assistant's language and country.
+
+    Budbee writes its inbox texts (and the SMS) in this locale, so a Swedish
+    user reading Dutch badge texts was our fixed ``nl-NL``.
+    """
+    parts = (language or "").replace("_", "-").split("-")
+    lang = parts[0].lower()
+    if len(lang) != 2 or not lang.isalpha():
+        return APP_LOCALE
+    region = next((p for p in parts[1:] if len(p) == 2 and p.isalpha()), None)
+    region = region or country
+    if not region or len(region) != 2 or not region.isalpha():
+        return lang
+    return f"{lang}-{region.upper()}"
+
+
 class BudbeeAccountClient:
     """Client for the Budbee app's login and inbox routes."""
 
-    def __init__(self, session: aiohttp.ClientSession, jwt: str | None = None) -> None:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        jwt: str | None = None,
+        locale: str = APP_LOCALE,
+    ) -> None:
         """Initialise the client with an aiohttp session and an optional token."""
         self._session = session
         self._jwt = jwt
+        self._locale = locale
 
     def _headers(self) -> dict[str, str]:
         headers = dict(APP_HEADERS)
+        headers["App-Locale"] = self._locale
         if self._jwt:
             headers["Authorization"] = f"Bearer {self._jwt}"
         return headers
@@ -136,6 +161,23 @@ class BudbeeAccountClient:
 
     async def _async_get_list(self, url: str) -> list[Any]:
         body = await self._async_get(url)
+        if (
+            body.get("status") == "FAILED"
+            and body.get("errorCode") == "BAD_REQUEST"
+            and self._locale != APP_LOCALE
+        ):
+            # The inbox answers a header it does not accept with BAD_REQUEST.
+            # Which locales Budbee accepts is unknown, so fall back to the one
+            # that is known to work rather than failing every poll.
+            _warn_once(
+                "locale:refused",
+                "Budbee refused the order inbox with app locale %s; "
+                "using %s from now on.",
+                self._locale,
+                APP_LOCALE,
+            )
+            self._locale = APP_LOCALE
+            body = await self._async_get(url)
         if body.get("status") == "FAILED":
             raise BudbeeApiError(str(body.get("errorCode") or "FAILED"))
         payload = body.get("payload")

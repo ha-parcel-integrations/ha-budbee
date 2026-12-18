@@ -79,6 +79,11 @@ canonical mapping. Do not duplicate them here.
   check and an expired login silently empties every sensor. The inbox routes
   also need the app's own headers (`APP_HEADERS` in `const.py`), or they answer
   `BAD_REQUEST`, which looks like an auth failure and is not one.
+  `App-Locale` is Home Assistant's language and country (`sv-SE`), because
+  Budbee writes the inbox texts and the SMS in it; a fixed `nl-NL` gave Swedish
+  users Dutch badges. Which locales Budbee accepts is unknown, so an inbox
+  `BAD_REQUEST` under any other locale retries once with `nl-NL` (the one seen
+  working) and keeps it, with a one-shot WARNING.
 - **The account reads every parcel through the tracking route.** The inbox
   only yields order tokens (`token`, the key the Budbee app reads, with
   `orderToken` as a fallback). An item's `type` is the delivery mode

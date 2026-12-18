@@ -12,6 +12,7 @@ from custom_components.budbee.account.client import (
     BudbeeAuthError,
     BudbeeInvalidCodeError,
     BudbeeInvalidPhoneError,
+    app_locale,
 )
 from custom_components.budbee.const import (
     ACTIVE_ORDERS_URL,
@@ -213,3 +214,38 @@ async def test_a_401_on_the_inbox_is_not_read_as_a_dead_login():
     with pytest.raises(BudbeeApiError) as err:
         await client.async_orders()
     assert not isinstance(err.value, BudbeeAuthError)
+
+
+@pytest.mark.parametrize(
+    ("language", "country", "expected"),
+    [
+        ("sv", "SE", "sv-SE"),
+        ("nl", "NL", "nl-NL"),
+        ("en", "SE", "en-SE"),
+        ("en-GB", "SE", "en-GB"),
+        ("pt-BR", None, "pt-BR"),
+        ("zh-Hans", "CN", "zh-CN"),
+        ("nb", None, "nb"),
+        (None, "SE", "nl-NL"),
+        ("", None, "nl-NL"),
+    ],
+)
+def test_app_locale_follows_home_assistant(language, country, expected):
+    assert app_locale(language, country) == expected
+
+
+async def test_requests_send_the_given_locale():
+    session = _session((200, _ok([])))
+    await BudbeeAccountClient(session, "t", "sv-SE").async_orders()
+    assert session.get.call_args.kwargs["headers"]["App-Locale"] == "sv-SE"
+
+
+async def test_a_refused_locale_falls_back_to_the_default(caplog):
+    caplog.set_level(logging.WARNING)
+    refused = {"status": "FAILED", "errorCode": "BAD_REQUEST"}
+    session = _session((200, refused), (200, _ok([{"token": "A"}])), (200, _ok([])))
+    client = BudbeeAccountClient(session, "t", "xx-YY")
+    assert await client.async_orders() == ([{"token": "A"}], [])
+    locales = [c.kwargs["headers"]["App-Locale"] for c in session.get.call_args_list]
+    assert locales == ["xx-YY", "nl-NL", "nl-NL"]
+    assert "xx-YY" in caplog.text

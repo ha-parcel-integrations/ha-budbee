@@ -29,6 +29,7 @@ from .account.client import (
     BudbeeAccountClient,
     BudbeeInvalidCodeError,
     BudbeeInvalidPhoneError,
+    app_locale,
 )
 from .const import (
     CONF_DELIVERED_FILTER_AMOUNT,
@@ -184,9 +185,15 @@ class BudbeeConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    def _account_client(self) -> BudbeeAccountClient:
+        return BudbeeAccountClient(
+            async_get_clientsession(self.hass),
+            locale=app_locale(self.hass.config.language, self.hass.config.country),
+        )
+
     async def _async_send_code(self, phone: str) -> str | None:
         """Ask Budbee for an SMS code; return a form error, or ``None``."""
-        client = BudbeeAccountClient(async_get_clientsession(self.hass))
+        client = self._account_client()
         try:
             await client.async_start_login(phone)
         except BudbeeInvalidPhoneError:
@@ -201,7 +208,7 @@ class BudbeeConfigFlow(ConfigFlow, domain=DOMAIN):
         """Step 2: exchange the SMS code for the account token."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            client = BudbeeAccountClient(async_get_clientsession(self.hass))
+            client = self._account_client()
             try:
                 login = await client.async_complete_login(
                     self._phone, str(user_input[CONF_CODE]).strip()
