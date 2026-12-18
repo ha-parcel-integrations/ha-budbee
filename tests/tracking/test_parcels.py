@@ -496,6 +496,23 @@ def test_unexpected_payload_field_is_reported_once(caplog):
     assert caplog.text.count("somethingNew") == 1
 
 
+def test_keys_of_a_live_door_delivery_are_known(caplog):
+    raw = delivery_sample()
+    for key in (
+        "orderToken",
+        "authorized",
+        "preface",
+        "residenceId",
+        "orderMiss",
+        "recallReason",
+        "rating",
+        "events",
+    ):
+        raw[key] = None
+    normalize_parcel(raw)
+    assert "payload field we do not know" not in caplog.text
+
+
 def test_first_home_delivery_asks_for_confirmation(caplog):
     """The whole DELIVERY branch is reconstructed; the first real one is news."""
     normalize_parcel(delivery_sample())

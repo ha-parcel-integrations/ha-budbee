@@ -28,7 +28,6 @@ from .parcels import (
     order_token,
     report_direction,
     report_inactive_not_delivered,
-    report_item_shape,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -85,9 +84,6 @@ class BudbeeAccountCoordinator(BudbeeCoordinator):
             raise ConfigEntryAuthFailed("Budbee no longer accepts this login") from err
         except (BudbeeApiError, aiohttp.ClientError) as err:
             raise UpdateFailed(f"Budbee account unreachable: {err}") from err
-
-        if active or inactive:
-            report_item_shape(next(iter([*active, *inactive])))
 
         items: dict[str, Any] = {}
         active_tokens: list[str] = []

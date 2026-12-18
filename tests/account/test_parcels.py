@@ -9,7 +9,6 @@ from custom_components.budbee.account.parcels import (
     order_token,
     report_direction,
     report_inactive_not_delivered,
-    report_item_shape,
 )
 
 
@@ -38,17 +37,6 @@ def test_an_item_without_a_token_warns_with_its_keys_only(caplog, item):
     if isinstance(item, dict) and "address" in item:
         assert "address,id" in warnings[0].message
         assert "'x'" not in caplog.text
-
-
-def test_first_item_reports_keys_and_types_once(caplog):
-    caplog.set_level(logging.WARNING)
-    report_item_shape({"orderToken": "SECRET", "eta": None, "count": 2})
-    report_item_shape({"other": "shape"})
-    report_item_shape("not a dict")
-    warnings = [r for r in caplog.records if "first parcel seen" in r.message]
-    assert len(warnings) == 1
-    assert "count: int, eta: NoneType, orderToken: str" in warnings[0].message
-    assert "SECRET" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -88,6 +76,8 @@ def test_inactive_not_delivered_warns_once_per_status(caplog):
 @pytest.mark.parametrize(
     ("item", "cancelled"),
     [
+        ({"cancelled": True, "consignment": None}, True),
+        ({"cancelled": False, "consignment": None}, False),
         ({"consignment": {"cancelled": True}}, True),
         ({"consignment": {"cancelled": False}}, False),
         ({"consignment": None}, False),
@@ -95,5 +85,5 @@ def test_inactive_not_delivered_warns_once_per_status(caplog):
         ("A", False),
     ],
 )
-def test_is_cancelled_reads_the_consignment_flag(item, cancelled):
+def test_is_cancelled_reads_the_item_or_the_consignment_flag(item, cancelled):
     assert is_cancelled(item) is cancelled

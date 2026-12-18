@@ -1,7 +1,7 @@
 """Reading the Budbee app inbox items.
 
-No inbox item has been seen with a parcel in it, so everything here is a
-candidate read that reports what it finds. The parcel itself is always read
+The item's key set was confirmed on a Swedish door delivery (2026-12-17); an
+outgoing order and a cancelled one have not been seen. The parcel itself is always read
 through the tracking route and normalised there, so both sources publish the
 same parcel for the same order. Every warning logs key names, types or status
 words only: an inbox item can carry an address and a door code.
@@ -16,8 +16,8 @@ from ..const import NEW_ISSUE_URL
 
 _LOGGER = logging.getLogger(__name__)
 
-# The app keys its inbox rows on ``token``; ``orderToken`` is kept as a
-# fallback until a real inbox item confirms the field.
+# The app keys its inbox rows on ``token`` (confirmed on a real item);
+# ``orderToken`` only appears on the tracking payload and stays a fallback.
 TOKEN_KEYS = ("token", "orderToken")
 
 # An inbox item's ``type`` is the delivery mode (DELIVERY/BOX), not a
@@ -54,24 +54,6 @@ def order_token(item: Any) -> str | None:
     return None
 
 
-def report_item_shape(item: Any) -> None:
-    """Log the first inbox item's key set and value types, once."""
-    if isinstance(item, dict):
-        described = ", ".join(
-            f"{key}: {type(value).__name__}" for key, value in sorted(item.items())
-        )
-    else:
-        described = type(item).__name__
-    _warn_once(
-        "inbox:first-item",
-        "Budbee account: this is the first parcel seen in a Budbee inbox. "
-        "Please share this line so the account source can be confirmed; it "
-        "lists key names and types only, no values."
-        "\n  item=%s",
-        described,
-    )
-
-
 def report_direction(item: Any, record_is_outgoing: bool) -> None:
     """Warn once when an inbox order looks like one the user is sending.
 
@@ -98,6 +80,10 @@ def is_cancelled(item: Any) -> bool:
     """Return whether an inbox item marks its order as cancelled."""
     if not isinstance(item, dict):
         return False
+    if item.get("cancelled") is True:
+        return True
+    # A real item carries ``cancelled`` at the top level and ``consignment``
+    # as null; the nested flag is the tracking payload's place for it.
     consignment = item.get("consignment")
     return isinstance(consignment, dict) and consignment.get("cancelled") is True
 

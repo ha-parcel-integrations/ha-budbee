@@ -170,27 +170,6 @@ async def test_finished_order_that_is_not_delivered_is_not_published(hass, caplo
     assert client.async_get_parcel.await_count == 2
 
 
-async def test_first_sighting_warning_fires_once(hass, caplog):
-    caplog.set_level(logging.WARNING)
-    coordinator, _, _ = _coordinator(
-        hass, [{"token": ACTIVE}], [], {ACTIVE: delivery_sample(ACTIVE)}
-    )
-
-    await coordinator._async_update_data()
-    await coordinator._async_update_data()
-
-    warnings = [r for r in caplog.records if "first parcel seen" in r.message]
-    assert len(warnings) == 1
-    assert "token: str" in warnings[0].message
-
-
-async def test_an_empty_inbox_reports_no_shape(hass, caplog):
-    caplog.set_level(logging.WARNING)
-    coordinator, _, _ = _coordinator(hass, [], [], {})
-    assert await coordinator._async_update_data() == []
-    assert "first parcel seen" not in caplog.text
-
-
 async def test_outgoing_looking_order_stays_incoming_with_a_warning(hass, caplog):
     caplog.set_level(logging.WARNING)
     coordinator, _, _ = _coordinator(
@@ -275,7 +254,7 @@ async def test_a_cancelled_finished_order_is_left_out_quietly(hass, caplog):
     coordinator, _, client = _coordinator(
         hass,
         [],
-        [{"token": FINISHED, "consignment": {"cancelled": True}}],
+        [{"token": FINISHED, "cancelled": True, "consignment": None}],
         {FINISHED: delivery_sample(FINISHED)},
     )
 

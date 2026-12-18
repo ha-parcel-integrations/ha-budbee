@@ -88,7 +88,8 @@ canonical mapping. Do not duplicate them here.
   only yields order tokens (`token`, the key the Budbee app reads, with
   `orderToken` as a fallback). An item's `type` is the delivery mode
   (`DELIVERY`/`BOX`), never a direction, and a finished order whose
-  `consignment.cancelled` is `true` is skipped before any read;
+  `cancelled` is `true` is skipped before any read (the real item carries it
+  at the top level with `consignment: null`; the nested flag is a fallback);
   status and payload come from the same client and `normalize_parcel` as the
   hub, so both sources publish the same parcel for the same order. The inbox
   item rides along as `raw["account_order"]`, attached after normalising so it
@@ -96,9 +97,10 @@ canonical mapping. Do not duplicate them here.
   read once and cached in memory; one that does not read as delivered is left
   out with a WARNING rather than sitting among the incoming parcels for good.
   Every account parcel is incoming, and an account never stops polling.
-- **The inbox item has never been seen.** The account was built on an empty
-  account, so `account/parcels.py` warns once with the first item's key set
-  and value types, once for an item without a token (keys only), once for
+- **The inbox item's key set is confirmed** (a Swedish door delivery,
+  2026-12-17), so the first-item shape WARNING is retired. Still unseen: a
+  cancelled item, an outgoing one and a finished one that was not delivered,
+  so `account/parcels.py` warns once for an item without a token (keys only), once for
   anything that looks like a direction, and once per status of a finished
   order that is not delivered. `account/client.py` warns once with the HTTP
   status and `errorCode` of a rejected SMS code (that answer is unseen too).

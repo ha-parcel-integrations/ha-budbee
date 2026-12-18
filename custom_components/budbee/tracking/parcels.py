@@ -161,6 +161,15 @@ _KNOWN_DELIVERY_KEYS = frozenset(
         "canSwitchDeliveryType",
         "canSwitchLocker",
         "canExtendPickupTime",
+        # Reported by a live Swedish door delivery on 2026-12-17.
+        "orderToken",
+        "authorized",
+        "preface",
+        "residenceId",
+        "orderMiss",
+        "recallReason",
+        "rating",
+        "events",
         "meta",
     }
 )
