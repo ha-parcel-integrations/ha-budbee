@@ -48,6 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 _MASKED = "*****"
 
 # Door deliveries — 11 values, a closed enum from Budbee's own tracking client.
+# ``NotStarted`` and ``Collected`` are refined by ``_door_status`` below.
 _STATUS_MAP_DELIVERY: dict[str, ParcelStatus] = {
     "NotStarted": ParcelStatus.REGISTERED,
     "OnRouteCollection": ParcelStatus.IN_TRANSIT,
@@ -88,10 +89,8 @@ _STATUS_MAP_BOX: dict[str, ParcelStatus] = {
     "ReturnedToMerchant": ParcelStatus.RETURNING,
 }
 
-# Top-level keys each payload is known to carry. A key outside these is real
-# news: the two payloads below were mapped from one live locker order and one
-# reconstruction, so a shape change — or a field we never saw populated — is
-# exactly what this integration is missing.
+# Top-level keys each payload is known to carry, both confirmed on live
+# orders. A key outside these is a shape change worth reporting.
 _KNOWN_BOX_KEYS = frozenset(
     {
         "authorized",
@@ -227,10 +226,8 @@ def _warn_unexpected_keys(order: str, raw: dict) -> None:
 def _warn_unverified_shapes(order: str, raw: dict) -> None:
     """Report everything about this parcel that has never been seen live.
 
-    Budbee shipped with exactly one confirmed payload: an NL locker order that
-    had not moved yet. Each check below marks a place where this integration is
-    working from a reconstruction or an assumption, so the first real user to
-    hit it turns it into evidence.
+    Each check below marks a place where this integration is working from an
+    assumption, so the first real user to hit it turns it into evidence.
     """
     _warn_unexpected_keys(order, raw)
 
@@ -255,7 +252,6 @@ def _warn_unverified_shapes(order: str, raw: dict) -> None:
             )
 
     if order == ORDER_TYPE_DELIVERY:
-        report_structure(raw)
         return
 
     if raw.get("eta") or raw.get("etaInformation"):
@@ -268,66 +264,6 @@ def _warn_unverified_shapes(order: str, raw: dict) -> None:
             "\n  fields=%s",
             sorted(k for k in ("eta", "etaInformation") if raw.get(k)),
         )
-
-
-# How deep the structure report walks. Budbee's deepest known nesting is four
-# (``lockerAttributes.address.coordinate.latitude``); the cap is there so a
-# self-referential or absurdly nested payload cannot turn a log line into a
-# hang.
-_MAX_STRUCTURE_DEPTH = 6
-
-
-def describe_structure(value: Any, path: str = "", depth: int = 0) -> list[str]:
-    """Return a payload's shape as ``path: type`` lines, **values omitted**.
-
-    A response nobody has ever seen is worth more as a map than as a complaint:
-    this is what tells us a home delivery's window is called
-    ``consignment.start`` rather than that "something looks off". A list is
-    described by its first element — the shape is the point, not the count —
-    and only the *types* of leaves are reported, so an address, a name or a
-    door code can never end up in a log a user pastes publicly.
-    """
-    if depth >= _MAX_STRUCTURE_DEPTH:
-        return [f"{path}: … (nested deeper than {_MAX_STRUCTURE_DEPTH})"]
-    if isinstance(value, dict):
-        if not value:
-            return [f"{path}: empty object"]
-        lines: list[str] = []
-        for key in sorted(value):
-            child = f"{path}.{key}" if path else key
-            lines += describe_structure(value[key], child, depth + 1)
-        return lines
-    if isinstance(value, list):
-        if not value:
-            return [f"{path}[]: empty list"]
-        return describe_structure(value[0], f"{path}[]", depth + 1)
-    return [f"{path}: {type(value).__name__}"]
-
-
-def report_structure(raw: dict) -> None:
-    """Log a home delivery's full shape, once per distinct shape.
-
-    Only for home deliveries: the locker payload was read end to end from a
-    real order, so dumping its structure would be noise. The door route never
-    has been — every field name in this module's ``DELIVERY`` branch comes from
-    reading Budbee's own tracking page, and one paste of this listing settles
-    more than a year of "that field is missing" reports.
-
-    Keyed on the shape itself rather than on "first response ever", so a
-    delivered parcel that carries fields an in-transit one does not — a proof
-    of delivery, a driver, an ETA — reports as well. Distinct shapes are few;
-    this is not per-poll noise.
-    """
-    lines = describe_structure(raw)
-    _warn_once(
-        "structure:" + "|".join(lines),
-        "Budbee home-delivery response structure (field names and types only, "
-        "no values — safe to paste). No home delivery has ever been seen by "
-        "this integration, so this listing is the single most useful thing you "
-        "can send us, along with what Budbee's own page showed at the time:"
-        "\n    %s",
-        "\n    ".join(lines),
-    )
 
 
 def order_type(raw: dict) -> str:
@@ -364,6 +300,29 @@ def map_parcel_status(code: str | None, order: str = ORDER_TYPE_BOX) -> ParcelSt
         return mapped
     _warn_unmapped_status(order, code)
     return ParcelStatus.UNKNOWN
+
+
+def _door_status(
+    raw: dict, status: ParcelStatus, raw_status: str | None, zone: tzinfo
+) -> ParcelStatus:
+    """Correct the two door states that lag behind where the parcel is.
+
+    Budbee leaves ``NotStarted`` in place long after it has the parcel, so the
+    ``parcelsPickedUpFromMerchant`` flag moves it on to ``in_transit``.
+    ``Collected`` appeared only once the driver had loaded the parcel for that
+    day's round, so on or after the window's day it is ``out_for_delivery``;
+    before it, a collection from the shop is still ordinary transit.
+    """
+    if raw_status == "NotStarted":
+        if _get(raw, "orderLocation", "parcelsPickedUpFromMerchant") is True:
+            return ParcelStatus.IN_TRANSIT
+    elif raw_status == "Collected":
+        window = _moment(_get(raw, "consignment", "start"), zone)
+        if window is not None:
+            window_day = window[0].astimezone(zone).date()
+            if window_day <= dt_util.now(zone).date():
+                return ParcelStatus.OUT_FOR_DELIVERY
+    return status
 
 
 def parse_iso(value: str | None) -> datetime | None:
@@ -606,10 +565,9 @@ def normalize_parcel(
 
     Budbee-specific decisions worth knowing before you change a line:
 
-    * ``history`` is **always** ``None``. Budbee returns no event list on
-      either route and every history sub-route 404s. A timeline accumulated
-      locally from polls would differ per user depending on when they installed
-      the integration, so we do not fake one.
+    * ``history`` is **always** ``None``. The locker route returns no event
+      list; a door delivery's ``events`` are free-text messages (some written
+      by the driver) with no code to map, so they stay under ``raw``.
     * ``receiver`` is normally ``None`` — it is the recipient's own name, which
       Budbee masks unless you hand it the e-mail address we deliberately never
       ask for. It is the HA user themselves anyway.
@@ -625,8 +583,10 @@ def normalize_parcel(
     order = order_type(raw)
     raw_status = _raw_status(raw)
     status = map_parcel_status(raw_status, order)
-    delivered = status is ParcelStatus.DELIVERED
     zone = _zone(raw, zones)
+    if order == ORDER_TYPE_DELIVERY:
+        status = _door_status(raw, status, raw_status, zone)
+    delivered = status is ParcelStatus.DELIVERED
 
     if raw_status is not None:
         # Skipped for the placeholder a not-yet-registered code gets — that is
@@ -651,8 +611,7 @@ def normalize_parcel(
         planned_from, planned_to = planned_window(eta, None, zone=zone)
         receiver = unmasked(_get(raw, "consumer", "name"))
     else:
-        # Reconstructed from Budbee's own tracking client; no door delivery has
-        # been seen on the wire yet.
+        # Confirmed against a real Swedish door delivery, 2026-12.
         tracking_code = raw.get("token")
         status_block = raw.get("status")
         if not isinstance(status_block, dict):

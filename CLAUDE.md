@@ -113,9 +113,11 @@ canonical mapping. Do not duplicate them here.
   would report a receiver of `*****`.
 - **Deliberate `None`s.** `weight` / `dimensions` (never exposed),
   `history` (**no** `events[]` on `/box/` and every history sub-route 404s
-  there — see below; the `DELIVERY` conspectus may carry `events[]`, but no
-  home-delivery order has been read live, so `history` stays `None` there too
-  until one is) and `receiver` (masked, above). `latestPickupDate` is a
+  there; the `DELIVERY` conspectus does carry `events[]`, confirmed on a
+  Swedish door delivery 2026-12, but each is `{date, message, sender, icon}`:
+  free text, partly written by the driver, and `icon` is a signed image URL
+  that reads the same for different stages — nothing to map a status on, so
+  they stay under `raw`) and `receiver` (masked, above). `latestPickupDate` is a
   *collection deadline*, not a delivery window, so it stays under `raw` rather
   than `planned_to`. Reflected in `const.py`'s `CAPABILITIES` (feeds the docs
   site's comparison table) — keep the two in agreement if that ever changes.
@@ -140,7 +142,17 @@ canonical mapping. Do not duplicate them here.
   `at_pickup_point`.
 - **Door window uses the contract's shape table.** `consignment.start`/`stop`
   keep both ends; a start equal to the stop is one moment and ends at 23:59:59
-  that day.
+  that day. Confirmed live (2026-12): `consignment` is `null` until Budbee plans
+  the delivery, then fills in hours before the driver leaves.
+- **Two door states lag; `_door_status` corrects them.** `NotStarted` stayed
+  put for 18+ hours after Budbee had the parcel, so `NotStarted` with
+  `orderLocation.parcelsPickedUpFromMerchant: true` is `in_transit`.
+  `Collected` appeared only after the driver loaded the parcel for that day's
+  round, so `Collected` on or after the `consignment.start` day is
+  `out_for_delivery`; before it, or without a window, it stays `in_transit`
+  (a shop collection on a route Budbee picks up itself). Both rest on one
+  delivery; the bare map entries stay as they were. Door orders only — the
+  locker map is untouched. `OnRouteDelivery` has not been seen live yet.
 - **No `include_history` option** — the only carrier in the suite without one.
   A toggle that can never produce anything is worse than no toggle, and
   accumulating a timeline locally from polls was rejected: it would differ per
@@ -149,10 +161,11 @@ canonical mapping. Do not duplicate them here.
   {RETURN, ON_DEMAND_PICKUP}` and the `CollectedShippingLabel` status; neither
   has been seen on a live shipment. The coordinator logs a one-shot WARNING the
   first time it classifies anything as outgoing, per the unconfirmed-data rule.
-- **Door deliveries are reconstructed.** No `DELIVERY` order has been read on
-  the wire. `tracking/api.py` warns (keys only — that payload carries an address and a
-  door code) when the envelope has no `conspectus`, and an unknown `meta.type`
-  warns and then tries both read routes rather than dropping the parcel.
+- **Door deliveries are confirmed** on one Swedish order (2026-12), from
+  `NotStarted` to `Delivered`. `tracking/api.py` still warns (keys only — that
+  payload carries an address and a door code) when the envelope has no
+  `conspectus`, and an unknown `meta.type` warns and then tries both read
+  routes rather than dropping the parcel.
 - **Never surface `system`.** `meta.system` is an internal backend name and
   reads `INSTABOX` on a Dutch **Budbee** parcel. `brand` is the user-facing
   axis; the integration hard-codes `carrier: "Budbee"`.
@@ -164,17 +177,15 @@ canonical mapping. Do not duplicate them here.
   assumption beyond it logs a one-shot WARNING with a prefilled issue link:
   unmapped status (per order type), a payload field we do not know, an order
   type outside `BOX`/`DELIVERY`, a `meta` we could not route on, a sibling
-  brand, an ETA on a locker order, the first outgoing shipment, and — the
-  valuable one — a **full `path: type` structure dump of any home delivery**,
-  keyed on the shape so a richer payload reports again. Types only, never
-  values. Locker orders deliberately get no dump: that payload is confirmed,
-  and a 100-line WARNING for it would be noise. `_warn_once()` in
-  `tracking/api.py`, `tracking/parcels.py`, `account/client.py` and
-  `account/parcels.py` backs all of it; `tests/conftest.py` clears the sets
+  brand, an ETA on a locker order and the first outgoing shipment.
+  `_warn_once()` in `tracking/api.py`, `tracking/parcels.py`,
+  `account/client.py` and `account/parcels.py` backs all of it; `tests/conftest.py` clears the sets
   between tests.
   **Retired in 0.10.0:** the "first collected locker parcel" WARNING (did
   `deliveredAt` mean drop or collection?) — confirmed live 2026-08-08 as the
-  collection timestamp, not the drop.
+  collection timestamp, not the drop. **Retired 2026-12:** the full structure
+  dump of every home delivery, once a real door order had been read end to end;
+  a new top-level key still warns.
 - **Access codes never reach `raw`.** `tracking/parcels.scrub()` drops
   `identification`, `identificationAtLocker`, `deliveryPinCode`,
   `entryAccessCode` and `doorCode` at any depth before `raw` is published, and

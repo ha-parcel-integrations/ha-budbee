@@ -48,7 +48,7 @@ KNOWN_CAPABILITIES = frozenset(
 # table on the docs site, whose generator parses this exact constant name. Keep
 # in lockstep with normalize_parcel() in tracking/parcels.py: everything not
 # listed comes back as a literal None there. Budbee never exposes
-# weight/dimensions and has no working history route, but does report a locker
+# weight/dimensions and has no mappable history, but does report a locker
 # name and a delivery window. Both sources claim the same set because the
 # account source reads every parcel through the tracking route.
 CAPABILITIES_BY_VARIANT = {
@@ -177,8 +177,9 @@ HOT_LOOKAHEAD_HOURS = 1
 STAGGER_MINUTES = 7
 
 # No ``include_history`` option here, unlike every other carrier in the suite.
-# Budbee returns no event list on either read route and every history sub-route
-# 404s, so the ``history`` key is permanently ``None`` — see ``parcels.py``. An
-# opt-in toggle that can never produce anything is worse than no toggle, and
-# accumulating a timeline locally from polls was rejected: it would differ per
-# user depending on when they installed the integration.
+# The locker route returns no event list, and a door delivery's ``events`` are
+# free-text messages with no code to map, so the ``history`` key is permanently
+# ``None`` — see ``parcels.py``. An opt-in toggle that can never produce
+# anything is worse than no toggle, and accumulating a timeline locally from
+# polls was rejected: it would differ per user depending on when they installed
+# the integration.

@@ -158,10 +158,10 @@ class BudbeeApiClient:
         conspectus = payload.get("conspectus")
         if isinstance(conspectus, dict):
             return conspectus
-        # No door delivery has been seen on the wire yet, so an envelope
-        # without a conspectus is news worth a warning rather than a silent
-        # drop. Log the keys, never the values — this payload carries an
-        # address and a door code.
+        # Every door delivery seen so far had a conspectus, so an envelope
+        # without one is news worth a warning rather than a silent drop. Log
+        # the keys, never the values — this payload carries an address and a
+        # door code.
         _warn_once(
             "conspectus:missing",
             "Budbee returned a home delivery in a shape we did not expect: no "

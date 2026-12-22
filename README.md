@@ -105,7 +105,7 @@ Open **Configure** on the integration entry:
 | Parcels | Add / remove | — | Tracking-code hub only: manage the tracked tracking codes. Changes apply immediately, no restart. |
 | Settings | Delivered parcels: filter by / amount | last 7 days | How long delivered parcels stay visible on the delivered sensor. |
 
-There is no *parcel history* option here, unlike the other integrations in the family: Budbee publishes no event timeline, so every parcel's `history` attribute is `null`.
+There is no *parcel history* option here, unlike the other integrations in the family: Budbee's updates are free-text messages with no status attached, so every parcel's `history` attribute is `null`. On a home delivery the messages are still there, under `raw.events`.
 
 ## Dynamic polling
 
@@ -228,7 +228,7 @@ logger:
 
 - **A parcel shows `unknown`** — Budbee does not know the number yet (their API answers `ORDER_NOT_FOUND` until the shop hands the parcel over), or the number is wrong. It picks up automatically once Budbee registers it.
 - **No expected delivery time on a locker parcel until it reaches a terminal** — a Budbee Box order only gets an ETA once it's on its final leg to the locker; before that, `planned_from` is empty. The ETA runs to the end of that day and clears once the parcel is in the locker. It never gets a *collection* deadline either — that's a different date (when you must pick it up) and stays under the raw attribute, not the delivery window.
-- **No status history** — Budbee's tracking API returns no event list at all, so the `history` attribute is always empty.
+- **No status history** — a locker parcel has no event list at all, and a home delivery's updates are free-text messages without a status, so the `history` attribute is always empty. A home delivery's messages are under `raw.events`.
 - **A status logs "Unrecognised Budbee status"** — please [open an issue](https://github.com/ha-parcel-integrations/ha-budbee/issues/new?template=unrecognised_status.yml) with the logged line so the mapping can be extended.
 
 ## Related integrations

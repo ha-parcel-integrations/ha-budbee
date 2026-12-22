@@ -7,6 +7,7 @@ rewrite per carrier) can be tested as plain functions.
 
 from datetime import UTC, datetime, timedelta, timezone
 
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -22,7 +23,6 @@ from custom_components.budbee.const import (
 )
 from custom_components.budbee.tracking.parcels import (
     apply_delivered_filter,
-    describe_structure,
     is_outgoing,
     map_parcel_status,
     normalize_parcel,
@@ -513,13 +513,6 @@ def test_keys_of_a_live_door_delivery_are_known(caplog):
     assert "payload field we do not know" not in caplog.text
 
 
-def test_first_home_delivery_asks_for_confirmation(caplog):
-    """The whole DELIVERY branch is reconstructed; the first real one is news."""
-    normalize_parcel(delivery_sample())
-    assert "home delivery" in caplog.text
-    assert "issues/new" in caplog.text
-
-
 def test_locker_collection_no_longer_asks_about_the_timestamp(caplog):
     """What ``deliveredAt`` means on a box order was confirmed live (collection,
     not drop) on 2026-08-08 — the one-shot warning that asked is retired."""
@@ -574,43 +567,52 @@ def test_pending_placeholder_reports_nothing(caplog):
     assert caplog.text == ""
 
 
-def test_structure_report_lists_types_never_values(caplog):
+def test_a_known_door_delivery_logs_nothing(caplog):
+    """The door payload is confirmed; a known shape is not a finding."""
     normalize_parcel(delivery_sample())
-    assert "consignment.start: str" in caplog.text
-    assert "status.state: str" in caplog.text
-    # nothing from the payload's own values, ever
-    assert "OnRouteDelivery" not in caplog.text
-    assert "Example Shop" not in caplog.text
+    assert caplog.text == ""
 
 
-def test_structure_report_fires_again_for_a_different_shape(caplog):
-    normalize_parcel(delivery_sample())
-    first = caplog.text.count("response structure")
-    normalize_parcel(delivery_sample())  # same shape: silent
-    assert caplog.text.count("response structure") == first
-
-    richer = delivery_sample()
-    richer["proofOfDelivery"] = {"photoUrl": "https://example.test/x.jpg"}
-    normalize_parcel(richer)
-    assert caplog.text.count("response structure") == first + 1
+def test_not_started_door_parcel_held_by_budbee_is_in_transit():
+    """Budbee keeps ``NotStarted`` for hours after it has the parcel."""
+    parcel = normalize_parcel(delivery_sample(state="NotStarted"))
+    assert parcel["status"] == ParcelStatus.IN_TRANSIT
+    assert parcel["raw_status"] == "NotStarted"
 
 
-def test_structure_report_describes_lists_by_their_first_element():
-    lines = describe_structure({"events": [{"date": "x", "n": 1}], "empty": []})
-    assert "events[].date: str" in lines
-    assert "events[].n: int" in lines
-    assert "empty[]: empty list" in lines
+def test_not_started_door_parcel_still_at_the_shop_is_registered():
+    raw = delivery_sample(state="NotStarted")
+    raw["orderLocation"]["parcelsPickedUpFromMerchant"] = False
+    assert normalize_parcel(raw)["status"] == ParcelStatus.REGISTERED
 
 
-def test_structure_report_stops_at_the_depth_cap():
-    deep: dict = {"a": {"b": {"c": {"d": {"e": {"f": {"g": 1}}}}}}}
-    assert any("nested deeper than" in line for line in describe_structure(deep))
+def test_not_started_locker_parcel_ignores_the_door_flag():
+    raw = box_sample()
+    raw["orderLocation"]["parcelsPickedUpFromMerchant"] = True
+    assert normalize_parcel(raw)["status"] == ParcelStatus.REGISTERED
 
 
-def test_locker_orders_do_not_dump_their_structure(caplog):
-    """The box payload is confirmed; a full dump there would be noise."""
-    normalize_parcel(box_sample())
-    assert "response structure" not in caplog.text
+def test_collected_door_parcel_on_its_window_day_is_out_for_delivery():
+    """``Collected`` came only after the driver loaded the parcel that day."""
+    raw = delivery_sample(state="Collected")
+    start = dt_util.now().replace(microsecond=0)
+    raw["consignment"]["start"] = start.isoformat()
+    raw["consignment"]["stop"] = (start + timedelta(hours=1)).isoformat()
+    assert normalize_parcel(raw)["status"] == ParcelStatus.OUT_FOR_DELIVERY
+
+
+def test_collected_door_parcel_before_its_window_day_is_in_transit():
+    raw = delivery_sample(state="Collected")
+    start = dt_util.now() + timedelta(days=3)
+    raw["consignment"]["start"] = start.isoformat()
+    raw["consignment"]["stop"] = (start + timedelta(hours=1)).isoformat()
+    assert normalize_parcel(raw)["status"] == ParcelStatus.IN_TRANSIT
+
+
+def test_collected_door_parcel_without_a_window_is_in_transit():
+    raw = delivery_sample(state="Collected")
+    raw["consignment"] = None
+    assert normalize_parcel(raw)["status"] == ParcelStatus.IN_TRANSIT
 
 
 def test_live_locker_fields_are_known(caplog):

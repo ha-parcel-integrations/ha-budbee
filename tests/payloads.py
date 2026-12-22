@@ -5,9 +5,8 @@ personal field replaced. The recipient block deliberately keeps Budbee's own
 ``*****`` mask, because that is what the keyless read actually returns and the
 mapping has to treat it as "not exposed" rather than as a name.
 
-The ``DELIVERY`` sample is **reconstructed** — no door delivery has been read
-on the wire — so treat a test built on it as a guard against regressions in our
-own mapping, not as proof of the carrier's shape.
+The ``DELIVERY`` sample follows the shape of a real Swedish door delivery
+(2026-12), with every personal field replaced.
 
 Kept in one module rather than inline in each test: when the payload turns out
 to differ from what we assumed, there is then exactly one place to fix.
@@ -167,7 +166,7 @@ def outgoing_sample(code: str = ACTIVE_CODE) -> dict:
 
 
 def delivery_sample(code: str = DELIVERY_CODE, state: str = "OnRouteDelivery") -> dict:
-    """A door delivery's conspectus — reconstructed, never seen on the wire."""
+    """A door delivery's conspectus."""
     return {
         "token": code,
         "createdAt": "2026-04-27T09:14:02Z",
