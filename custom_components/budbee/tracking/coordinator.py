@@ -227,16 +227,28 @@ class BudbeeCoordinator(DataUpdateCoordinator[list[dict]]):
 
     @callback
     def async_reapply_contents(self) -> None:
-        """Show a changed contents value without polling the carrier again."""
-        for parcel in [
-            *(self.data or []),
-            *self.delivered,
-            *self.outgoing,
-            *self.delivered_outgoing,
-        ]:
-            parcel["contents"] = None
-            code = self._parcel_codes.get(id(parcel), parcel.get("barcode") or "")
-            self._apply_contents(parcel, code)
+        """Show a changed contents value without polling the carrier again.
+
+        Publishes new dicts: Home Assistant's current states hold the old ones,
+        so changing those in place would look like no change at all.
+        """
+        # Old ids stay: known_codes also lists parcels the delivered filter hides.
+        codes = dict(self._parcel_codes)
+
+        def reapplied(parcels: list[dict]) -> list[dict]:
+            fresh = []
+            for parcel in parcels:
+                code = self._parcel_codes.get(id(parcel), parcel.get("barcode") or "")
+                copy = self._apply_contents({**parcel, "contents": None}, code)
+                codes[id(copy)] = code
+                fresh.append(copy)
+            return fresh
+
+        self.data = reapplied(self.data or [])
+        self.delivered = reapplied(self.delivered)
+        self.outgoing = reapplied(self.outgoing)
+        self.delivered_outgoing = reapplied(self.delivered_outgoing)
+        self._parcel_codes = codes
         self.async_update_listeners()
 
     @property
